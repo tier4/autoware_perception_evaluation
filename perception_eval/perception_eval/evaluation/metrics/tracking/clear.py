@@ -192,18 +192,12 @@ class CLEAR(_TrackingMetricsBase):
             if matching_threshold_ is None:
                 continue
 
-            is_same_match: bool = False
             is_id_switched: bool = False
             for prev_obj_result in prev_object_results:
                 is_tp_prev: bool = prev_obj_result.is_result_correct(
                     self.matching_mode,
                     matching_threshold_,
                 )
-                # is_tp_cur: bool = cur_obj_result.is_result_correct(
-                #     self.matching_mode,
-                #     matching_threshold_,
-                # )
-                # if is_tp_prev is False or is_tp_cur is False:
                 if not is_tp_prev:
                     continue
 
@@ -211,17 +205,10 @@ class CLEAR(_TrackingMetricsBase):
                 if is_id_switched:
                     break
 
-                is_same_match: bool = self._is_same_match(cur_obj_result, prev_obj_result)
-                if is_same_match:
-                    # NOTE: If current/previous has same matching pair and both current/previous is TP,
-                    #       previous TP score is assigned.
-                    tp += self.tp_metrics.get_value(prev_obj_result)
-                    tp_matching_score += prev_obj_result.get_matching(self.matching_mode).value
+                # A pair kept from the previous frame is scored on the current frame like any other.
+                if self._is_same_match(cur_obj_result, prev_obj_result):
                     break
-            if is_same_match:
-                continue
 
-            # If there is no same matching pair with previous results
             is_tp_cur: bool = cur_obj_result.is_result_correct(
                 self.matching_mode,
                 matching_threshold_,
