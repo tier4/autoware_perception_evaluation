@@ -138,7 +138,7 @@ class PassFailNusceneResult:
             results_for_label_and_threshold = label_dict.get(threshold)
             if results_for_label_and_threshold is None:
                 raise ValueError(
-                    f"Required theshold {threshold} not found in nuscene_object_results. Please specify matching threshold in matching_threshold_list."
+                    f"Required threshold {threshold} not found in nuscene_object_results. Please specify matching threshold in matching_threshold_list."
                 )
             selected_object_results.extend(results_for_label_and_threshold)
         return selected_object_results

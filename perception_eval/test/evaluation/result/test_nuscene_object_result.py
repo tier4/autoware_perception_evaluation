@@ -151,7 +151,7 @@ class TestNuSceneObjectResult(unittest.TestCase):
             # }
             (
                 DiffTranslation((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                # MatchignMode: Threshold: expected matching results
+                # MatchingMode: Threshold: expected matching results
                 {
                     MatchingMode.CENTERDISTANCE: {
                         0.5: [(0, 0), (1, 1), (2, None)],
@@ -210,7 +210,7 @@ class TestNuSceneObjectResult(unittest.TestCase):
             (
                 DiffTranslation((0.0, 0.0, 0.0), (-2.0, 0.0, 0.0)),
                 {
-                    # MatchignMode: Threshold: expected matching results
+                    # MatchingMode: Threshold: expected matching results
                     MatchingMode.CENTERDISTANCE: {
                         0.5: [(0, None), (1, None), (2, 0)],
                         2.0: [(0, None), (1, None), (2, 0)],
@@ -294,7 +294,7 @@ class TestNuSceneObjectResult(unittest.TestCase):
             # }
             (
                 DiffTranslation((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                # MatchignMode: Threshold: expected matching results
+                # MatchingMode: Threshold: expected matching results
                 {
                     MatchingMode.CENTERDISTANCE: {
                         0.5: [(0, 0), (1, 1), (2, 2)],
@@ -353,7 +353,7 @@ class TestNuSceneObjectResult(unittest.TestCase):
             (
                 DiffTranslation((0.0, 0.0, 0.0), (-2.0, 0.0, 0.0)),
                 {
-                    # MatchignMode: Threshold: expected matching results
+                    # MatchingMode: Threshold: expected matching results
                     MatchingMode.CENTERDISTANCE: {
                         0.5: [(0, None), (1, None), (2, 0)],
                         2.0: [(0, None), (1, None), (2, 0)],
@@ -437,7 +437,7 @@ class TestNuSceneObjectResult(unittest.TestCase):
             # }
             (
                 DiffTranslation((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                # MatchignMode: Threshold: expected matching results
+                # MatchingMode: Threshold: expected matching results
                 {
                     MatchingMode.CENTERDISTANCE: {
                         0.5: [(0, 0), (1, 1), (2, 2)],
@@ -496,7 +496,7 @@ class TestNuSceneObjectResult(unittest.TestCase):
             (
                 DiffTranslation((0.0, 0.0, 0.0), (-2.0, 0.0, 0.0)),
                 {
-                    # MatchignMode: Threshold: expected matching results
+                    # MatchingMode: Threshold: expected matching results
                     MatchingMode.CENTERDISTANCE: {
                         0.5: [(0, None), (1, None), (2, 0)],
                         2.0: [(0, None), (1, None), (2, 0)],
@@ -582,7 +582,7 @@ class TestNuSceneObjectResult(unittest.TestCase):
             # }
             (
                 DiffTranslation((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
-                # MatchignMode: Threshold: expected matching results
+                # MatchingMode: Threshold: expected matching results
                 {
                     MatchingMode.CENTERDISTANCE: {
                         0.5: [(0, 0), (1, 1), (2, 2)],
@@ -641,7 +641,7 @@ class TestNuSceneObjectResult(unittest.TestCase):
             (
                 DiffTranslation((0.0, 0.0, 0.0), (-2.0, 0.0, 0.0)),
                 {
-                    # MatchignMode: Threshold: expected matching results
+                    # MatchingMode: Threshold: expected matching results
                     MatchingMode.CENTERDISTANCE: {
                         0.5: [(0, None), (1, None), (2, 0)],
                         2.0: [(0, None), (1, None), (2, 0)],
