@@ -773,7 +773,9 @@ class NuscenesObjectMatcher:
         # (expensive) matching score is not computed: it gets a placeholder whose value is +inf, which is never
         # better than a computed score nor than any threshold, so the matching result is unchanged. In dense
         # scenes (hundreds of objects per frame) this removes most of the per-frame matching cost.
-        lower_bound = _distance_lower_bound(estimated_objects, ground_truth_objects, matching_method_module, max_threshold)
+        lower_bound = _distance_lower_bound(
+            estimated_objects, ground_truth_objects, matching_method_module, max_threshold
+        )
 
         for i, est_obj in enumerate(estimated_objects):
             for j, gt_obj in enumerate(ground_truth_objects):
