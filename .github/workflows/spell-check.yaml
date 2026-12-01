@@ -1,8 +1,10 @@
 name: Check spelling
 
 on:
-  pull_request_target:
-    types: [opened, edited]
+  # cspell-action only supports incremental checks (incremental_files_only)
+  # for `push` and `pull_request` events. With `pull_request_target` it falls
+  # back to checking every file in the repository.
+  pull_request:
 
 jobs:
   spellcheck:

@@ -548,7 +548,7 @@ class NuscenesObjectMatcher:
         Add matchable bounding boxes to the object results.
         1) It iterates over all estimated objects and finds the best matching ground truth objects for each threshold.
         2) Then, it updates the matched indices and object results with the best matching ground truth objects.
-        3) If it allows matching clas_agnostic fps, then it matches the unmatched estimated objects to unmatched ground truth objects.
+        3) If it allows matching class-agnostic fps, then it matches the unmatched estimated objects to unmatched ground truth objects.
         4) Finally, it adds false positives to the object results. If the task is fail/pass validation, don't need to add false positives.
 
         This function is used for all matching modes except for TLR_CLASSIFICATION.
