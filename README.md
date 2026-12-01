@@ -139,6 +139,14 @@ Only the signed tag is created locally by a maintainer.
    scripts/tag_release.sh ${VERSION}
    ```
 
+5. Publish the GitHub release.
+   [Release Drafter](.github/workflows/release-drafter.yaml) keeps a draft release up to date with the merged pull requests.
+   Once the tag is pushed, open the [Releases page](https://github.com/tier4/autoware_perception_evaluation/releases) and edit the draft release:
+
+   - Select the tag `${VERSION}` and set the release title to `${VERSION}`.
+   - Review the generated release notes and fix them if necessary.
+   - Click **Publish release**.
+
 ## (For Developer) Workflow Dependency Lockfile
 
 GitHub Actions dependencies are locked in `.github/workflows/actions.lock` (see [Workflow dependency lockfiles](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles), public preview).
