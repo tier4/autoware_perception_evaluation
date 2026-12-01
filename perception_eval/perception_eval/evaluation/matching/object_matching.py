@@ -153,6 +153,22 @@ class MatchingMethod(ABC):
             estimated_object=estimated_object, ground_truth_object=ground_truth_object, transforms=transforms
         )
 
+    @classmethod
+    def unmatchable(cls) -> MatchingMethod:
+        """Create a placeholder for a pair that cannot match, whose ``value`` is ``+inf``.
+
+        The score is not computed and ``__init__`` is skipped on purpose: only ``value`` and ``is_better_than``
+        are valid on the placeholder, which is meant to be stored in place of a real score and compared with them.
+        It never beats a real score nor a threshold, so it is only for the modes where a smaller value is better
+        (the distances, not the IoUs).
+
+        Returns:
+            MatchingMethod: Placeholder instance.
+        """
+        matching = cls.__new__(cls)
+        matching.value = float("inf")
+        return matching
+
     @abstractmethod
     def _calculate_matching_score(
         self,
@@ -352,6 +368,36 @@ class PlaneDistanceMatching(MatchingMethod):
 
         return self.value < threshold_value
 
+    @staticmethod
+    def _get_matching_footprint(object: DynamicObject) -> Polygon:
+        """Footprint whose corners are used for the plane distance.
+
+        A POLYGON object is replaced by its minimum rotated rectangle, so that it has 4 corners like a bounding box.
+        """
+        footprint: Polygon = object.get_footprint()
+        if object.state.shape_type == ShapeType.POLYGON:
+            footprint = footprint.minimum_rotated_rectangle
+        return footprint
+
+    @staticmethod
+    def bev_radius(object: DynamicObject) -> float:
+        """Radius of the circle around the object's position that contains every corner used for the plane distance.
+
+        This is the largest BEV distance from the position to such a corner. It is not necessarily the circumscribed
+        circle: the minimum rotated rectangle of a POLYGON may not be centered at the position.
+        It is used to bound the plane distance from below: any corner is at least ``center distance - r_1 - r_2``
+        away from any corner of another object.
+
+        Args:
+            object (DynamicObject): Object, whose shape is not POLYGON unless it is an estimation.
+
+        Returns:
+            float: Radius[m].
+        """
+        center = np.asarray(object.state.position[:2], dtype=float)
+        corners = np.asarray(PlaneDistanceMatching._get_matching_footprint(object).exterior.coords, dtype=float)[:, :2]
+        return float(np.max(np.linalg.norm(corners - center, axis=1)))
+
     def _get_nearest_corner_index(
         self, object: DynamicObject, corners: np.ndarray, transforms: Optional[TransformDict] = None
     ) -> np.ndarray:
@@ -429,9 +475,7 @@ class PlaneDistanceMatching(MatchingMethod):
         gt_corners = np.array(polygon_to_list(gt_footprint))
 
         # Get corner points of estimated object from footprint
-        est_footprint: Polygon = estimated_object.get_footprint()
-        if estimated_object.state.shape_type == ShapeType.POLYGON:
-            est_footprint = est_footprint.minimum_rotated_rectangle  # rack of z value so add it later
+        est_footprint: Polygon = self._get_matching_footprint(estimated_object)  # POLYGON lacks z value, added later
         est_corners = np.array(polygon_to_list(est_footprint))
         if est_corners.shape[1] == 2:  # if z value is not included, add it as 0.0
             est_corners = np.hstack((est_corners, np.zeros((est_corners.shape[0], 1))))
