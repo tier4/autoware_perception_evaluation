@@ -780,7 +780,7 @@ class NuscenesObjectMatcher:
         for i, est_obj in enumerate(estimated_objects):
             for j, gt_obj in enumerate(ground_truth_objects):
                 if lower_bound is not None and lower_bound[i, j] > max_threshold:
-                    matching_methods[i, j] = _unmatchable(matching_method_module)
+                    matching_methods[i, j] = _unmatchable(matching_method_module, est_obj, self.transforms)
                 else:
                     matching_methods[i, j] = matching_method_module(est_obj, gt_obj, self.transforms)
                 matching_valid_masks[i, j] = self.matching_label_policy.is_matchable(est_obj, gt_obj)
@@ -792,13 +792,16 @@ class NuscenesObjectMatcher:
 _CENTER_DISTANCE_MODES = (MatchingMode.CENTERDISTANCE, MatchingMode.CENTERDISTANCEBEV)
 
 
-def _unmatchable(matching_method_module: Callable) -> MatchingMethod:
-    """A placeholder for a pair that cannot match: ``value=+inf``, never better than a score or a threshold."""
-    matching = matching_method_module.__new__(matching_method_module)
+def _unmatchable(
+    matching_method_module: Callable, estimated_object: ObjectType, transforms: Optional[TransformDict]
+) -> MatchingMethod:
+    """A placeholder for a pair that cannot match: ``value=+inf``, never better than a score or a threshold.
+
+    It is built with no ground truth, which skips the score computation and leaves the instance in its usual
+    initial state; only the value is then overwritten.
+    """
+    matching = matching_method_module(estimated_object, None, transforms)
     matching.value = float("inf")
-    if matching_method_module is PlaneDistanceMatching:
-        matching.ground_truth_nn_plane = ((np.nan, np.nan, np.nan), (np.nan, np.nan, np.nan))
-        matching.estimated_nn_plane = ((np.nan, np.nan, np.nan), (np.nan, np.nan, np.nan))
     return matching
 
 
