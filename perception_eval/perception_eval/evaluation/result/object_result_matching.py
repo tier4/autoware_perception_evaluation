@@ -821,8 +821,9 @@ def _distance_lower_bound(
     """A lower bound ``(num_est, num_gt)`` of each pair's matching value, or None when it does not apply.
 
     - Center distance (3D or BEV): at least the BEV center distance.
-    - Plane distance: the RMS of two corner-to-corner BEV distances. Each corner lies within its object's
-      radius of its center, so it is at least ``center distance - r_est - r_gt``.
+    - Plane distance: the RMS of two corner-to-corner BEV distances. Each corner lies inside the circle of
+      radius ``r`` (see ``_bev_radius``) around its object's center, so two corners are at least as far apart
+      as the two circles are (``center distance - r_est - r_gt``), and so is the RMS of such distances.
 
     IoU modes, objects in different frames and POLYGON ground truths (for which the plane distance raises)
     are left to the full computation.
