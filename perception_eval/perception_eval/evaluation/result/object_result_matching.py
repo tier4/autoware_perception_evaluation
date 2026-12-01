@@ -805,16 +805,6 @@ def _unmatchable(
     return matching
 
 
-def _bev_radius(obj: ObjectType, as_rectangle: bool) -> float:
-    """The largest BEV distance from the object's center to a corner the plane distance can use."""
-    center = np.asarray(obj.state.position[:2], dtype=float)
-    footprint = obj.get_footprint()
-    if as_rectangle:
-        footprint = footprint.minimum_rotated_rectangle
-    corners = np.asarray(footprint.exterior.coords, dtype=float)[:, :2]
-    return float(np.max(np.linalg.norm(corners - center, axis=1)))
-
-
 def _distance_lower_bound(
     estimated_objects: List[ObjectType],
     ground_truth_objects: List[ObjectType],
@@ -825,7 +815,7 @@ def _distance_lower_bound(
 
     - Center distance (3D or BEV): at least the BEV center distance.
     - Plane distance: the RMS of two corner-to-corner BEV distances. Each corner lies inside the circle of
-      radius ``r`` (see ``_bev_radius``) around its object's center, so two corners are at least as far apart
+      radius ``r`` (see ``PlaneDistanceMatching.bev_radius``) around its object's center, so two corners are at least as far apart
       as the two circles are (``center distance - r_est - r_gt``), and so is the RMS of such distances.
 
     IoU modes, objects in different frames and POLYGON ground truths (for which the plane distance raises)
@@ -844,12 +834,10 @@ def _distance_lower_bound(
     gt_centers = np.array([obj.state.position[:2] for obj in ground_truth_objects], dtype=float)
     bound = np.linalg.norm(est_centers[:, None, :] - gt_centers[None, :, :], axis=2)
     if mode is MatchingMode.PLANEDISTANCE:
-        est_radius = np.array(
-            [_bev_radius(obj, as_rectangle=obj.state.shape_type == ShapeType.POLYGON) for obj in estimated_objects]
-        )
+        est_radius = np.array([PlaneDistanceMatching.bev_radius(obj) for obj in estimated_objects])
         gt_radius = np.array(
             [
-                np.inf if obj.state.shape_type == ShapeType.POLYGON else _bev_radius(obj, as_rectangle=False)
+                np.inf if obj.state.shape_type == ShapeType.POLYGON else PlaneDistanceMatching.bev_radius(obj)
                 for obj in ground_truth_objects
             ]
         )
