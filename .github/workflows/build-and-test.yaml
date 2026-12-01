@@ -1,18 +1,12 @@
 name: build-and-test
 
 on:
-  push:
-    branches:
-      - main
-      - develop
-    paths-ignore:
-      - "docs/**"
-      - "README.md"
   pull_request:
     paths-ignore:
       - "docs/**"
       - "README.md"
     types: [opened, edited, synchronize]
+  workflow_dispatch:
 
 jobs:
   build-and-test:
