@@ -165,7 +165,7 @@ def test_lower_bound_never_exceeds_the_matching_value(seed) -> None:
 
 def test_placeholder_never_wins() -> None:
     estimates, ground_truths = _dense_scene(0)
-    placeholder = matching_module._unmatchable(PlaneDistanceMatching, estimates[0], None)
+    placeholder = PlaneDistanceMatching.unmatchable()
     assert not placeholder.is_better_than(1e9)
     real = PlaneDistanceMatching(estimates[0], ground_truths[0])
     assert real.is_better_than(placeholder.value)

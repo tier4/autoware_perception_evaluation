@@ -153,6 +153,22 @@ class MatchingMethod(ABC):
             estimated_object=estimated_object, ground_truth_object=ground_truth_object, transforms=transforms
         )
 
+    @classmethod
+    def unmatchable(cls) -> MatchingMethod:
+        """Create a placeholder for a pair that cannot match, whose ``value`` is ``+inf``.
+
+        The score is not computed and ``__init__`` is skipped on purpose: only ``value`` and ``is_better_than``
+        are valid on the placeholder, which is meant to be stored in place of a real score and compared with them.
+        It never beats a real score nor a threshold, so it is only for the modes where a smaller value is better
+        (the distances, not the IoUs).
+
+        Returns:
+            MatchingMethod: Placeholder instance.
+        """
+        matching = cls.__new__(cls)
+        matching.value = float("inf")
+        return matching
+
     @abstractmethod
     def _calculate_matching_score(
         self,
