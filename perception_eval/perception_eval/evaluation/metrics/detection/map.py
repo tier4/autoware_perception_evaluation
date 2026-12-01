@@ -197,7 +197,7 @@ class Map:
             str_ += ":---------------:|:---------------:|"
         str_ += "\n"
 
-        # Write sumamry in
+        # Write summary in
         # | Label | Predict_num | Groundtruth_num | Thresholds | mean AP | APs | mean APH | APHs |
         for label in self.target_labels:
             aps = self.label_to_aps[label]
