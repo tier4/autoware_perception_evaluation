@@ -45,6 +45,9 @@ class TransformDict:
             raise TypeError(f"Expected HomogeneousMatrix, sequence of them or None, but got: {type(matrices)}")
 
         self.__data = {TransformKey(mat.src, mat.dst): mat for mat in self.__matrices}
+        # Inverses computed on demand by `transform()`. Not part of `__data` (keys(), items(),
+        # serialization() are unchanged) and not pickled (`__reduce__` rebuilds from matrices).
+        self.__inverse_cache: Dict[Tuple[Any, Any], HomogeneousMatrix] = {}
 
     def __reduce__(self) -> Tuple[TransformDict, Tuple[Any]]:
         """Serialization and deserialization of the object with pickling."""
@@ -80,12 +83,14 @@ class TransformDict:
             src, dst = key
             key = self.load_key(src, dst)
         self.__data[key] = value
+        self.__inverse_cache.clear()
 
     def __delitem__(self, key: TransformKeyType) -> None:
         if not isinstance(key, TransformKey):
             src, dst = key
             key = self.load_key(src, dst)
         del self.__data[key]
+        self.__inverse_cache.clear()
 
     def __len__(self) -> int:
         return len(self.__data)
@@ -191,10 +196,15 @@ class TransformDict:
             matrix = self.get((src, dst))
             if matrix is None:
                 # search matrix dst->src and if exists use inverse matrix
-                matrix = self.get((dst, src))
+                matrix = self.__inverse_cache.get((src, dst))
                 if matrix is None:
-                    raise KeyError(f"No transform matrix is registered both {src}->{dst} and {dst}->{src}")
-                matrix = matrix.inv()
+                    forward = self.get((dst, src))
+                    if forward is None:
+                        raise KeyError(f"No transform matrix is registered both {src}->{dst} and {dst}->{src}")
+                    # Inverting builds a quaternion from the matrix (pyquaternion with isclose
+                    # checks); done per object it was ~60% of perception scoring time.
+                    matrix = forward.inv()
+                    self.__inverse_cache[(src, dst)] = matrix
             return matrix.transform(*args, **kwargs)
 
     def serialization(self) -> Dict[str, Any]:
