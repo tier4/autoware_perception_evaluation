@@ -551,60 +551,37 @@ class PerceptionAnalyzerBase(ABC):
         Returns:
             pd.DataFrame:
         """
-        start = len(self.df) // 2
         concat: List[pd.DataFrame] = []
         if len(self) > 0:
             concat.append(self.df)
-        self.__transforms[str(self.num_scene)][str(frame.frame_name)] = frame.frame_ground_truth.transforms
-
-        tp_df = self.format2df(
-            frame.pass_fail_result.tp_object_results,
-            status=MatchingStatus.TP,
-            start=start,
-            frame_num=int(frame.frame_name),
-            transforms=frame.frame_ground_truth.transforms,
-        )
-        if len(tp_df) > 0:
-            start += len(tp_df) // 2
-            concat.append(tp_df)
-
-        fp_df = self.format2df(
-            frame.pass_fail_result.fp_object_results,
-            status=MatchingStatus.FP,
-            start=start,
-            frame_num=int(frame.frame_name),
-            transforms=frame.frame_ground_truth.transforms,
-        )
-        if len(fp_df) > 0:
-            start += len(fp_df) // 2
-            concat.append(fp_df)
-
-        tn_df = self.format2df(
-            frame.pass_fail_result.tn_objects,
-            status=MatchingStatus.TN,
-            start=start,
-            frame_num=int(frame.frame_name),
-            transforms=frame.frame_ground_truth.transforms,
-        )
-        if len(tn_df) > 0:
-            start += len(tn_df) // 2
-            concat.append(tn_df)
-
-        fn_df = self.format2df(
-            frame.pass_fail_result.fn_objects,
-            status=MatchingStatus.FN,
-            start=start,
-            frame_num=int(frame.frame_name),
-            transforms=frame.frame_ground_truth.transforms,
-        )
-        if len(fn_df) > 0:
-            start += len(fn_df) // 2
-            concat.append(fn_df)
-
+        frame_dfs, _ = self._frame_dataframes(frame, len(self.df) // 2)
+        concat.extend(frame_dfs)
         if len(concat) > 0:
             self.__df = pd.concat(concat)
 
         return self.__df
+
+    def _frame_dataframes(self, frame: PerceptionFrameResult, start: int) -> Tuple[List[pd.DataFrame], int]:
+        """DataFrames of one frame (TP, FP, TN, FN, the non-empty ones) and the next start index."""
+        self.__transforms[str(self.num_scene)][str(frame.frame_name)] = frame.frame_ground_truth.transforms
+        dfs: List[pd.DataFrame] = []
+        for objects, status in (
+            (frame.pass_fail_result.tp_object_results, MatchingStatus.TP),
+            (frame.pass_fail_result.fp_object_results, MatchingStatus.FP),
+            (frame.pass_fail_result.tn_objects, MatchingStatus.TN),
+            (frame.pass_fail_result.fn_objects, MatchingStatus.FN),
+        ):
+            df = self.format2df(
+                objects,
+                status=status,
+                start=start,
+                frame_num=int(frame.frame_name),
+                transforms=frame.frame_ground_truth.transforms,
+            )
+            if len(df) > 0:
+                start += len(df) // 2
+                dfs.append(df)
+        return dfs, start
 
     def add(self, frame_results: List[PerceptionFrameResult]) -> pd.DataFrame:
         """Add frame results and update DataFrame.
@@ -619,8 +596,17 @@ class PerceptionAnalyzerBase(ABC):
         self.__num_frame += len(frame_results)
 
         self.__transforms[str(self.num_scene)] = {}
+        # one concat at the end instead of one per frame (the per-frame concat copied the whole
+        # DataFrame every time); same rows, same index numbering
+        concat: List[pd.DataFrame] = []
+        if len(self) > 0:
+            concat.append(self.df)
+        start = len(self.df) // 2
         for frame in tqdm(frame_results, "Updating DataFrame"):
-            self.add_frame(frame)
+            frame_dfs, start = self._frame_dataframes(frame, start)
+            concat.extend(frame_dfs)
+        if len(concat) > 0:
+            self.__df = pd.concat(concat)
         self.__num_scene += 1
 
         return self.__df
