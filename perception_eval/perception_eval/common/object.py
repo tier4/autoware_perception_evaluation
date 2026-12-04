@@ -38,6 +38,8 @@ import weakref
 
 #: id(object) -> (weakref to the object, state key, footprint polygon, footprint kept alive)
 _FOOTPRINT_CACHE: Dict[int, Tuple[Any, Tuple[Any, ...], Polygon, Any]] = {}
+#: id(object) -> (weakref, (transforms content id, frame id, position), distance)
+_DISTANCE_BEV_CACHE: Dict[int, Tuple[Any, Tuple[Any, ...], float]] = {}
 
 
 class DynamicObject:
@@ -268,7 +270,21 @@ class DynamicObject:
         else:
             if transforms is None:
                 raise ValueError("transforms must be specified.")
-            position = transforms.transform((self.frame_id, FrameID.BASE_LINK), self.state.position)
+            # Filters ask for the same distance many times (once per criterion and filter), with
+            # copies of the same transforms: cache it per object and transform values.
+            position = self.state.position
+            key = (transforms.content_id, self.frame_id, position) if type(position) is tuple else None
+            if key is not None:
+                cached = _DISTANCE_BEV_CACHE.get(id(self))
+                if cached is not None and cached[0]() is self and cached[1] == key:
+                    return cached[2]
+            position = transforms.transform((self.frame_id, FrameID.BASE_LINK), position)
+            distance = math.hypot(position[0], position[1])
+            if key is not None:
+                if len(_DISTANCE_BEV_CACHE) > 400000:
+                    _DISTANCE_BEV_CACHE.clear()
+                _DISTANCE_BEV_CACHE[id(self)] = (weakref.ref(self), key, distance)
+            return distance
         return math.hypot(position[0], position[1])
 
     def get_heading_bev(self, transforms: Optional[TransformDict] = None) -> float:

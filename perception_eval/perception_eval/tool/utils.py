@@ -477,7 +477,7 @@ def get_aligned_timestamp(df: pd.DataFrame) -> np.ndarray:
     return np.array(scene_axes)
 
 
-def _copy_frame_for_filtering(frame: PerceptionFrameResult) -> PerceptionFrameResult:
+def _copy_frame_for_filtering(frame: PerceptionFrameResult, share_metrics: bool = False) -> PerceptionFrameResult:
     """`deepcopy(frame)` that shares the object results and objects instead of duplicating them.
 
     The filters below build new lists and dicts, and `evaluate_frame()` assigns new lists and
@@ -506,6 +506,11 @@ def _copy_frame_for_filtering(frame: PerceptionFrameResult) -> PerceptionFrameRe
                     share_result(result)
     for obj in frame.frame_ground_truth.objects:
         share(obj)
+    if share_metrics:
+        # Not re-evaluated by the caller (evaluate_metrics=False), so it is not changed either.
+        # Copying it was expensive: deepcopy rebuilds every Map through __init__, which
+        # recomputes all its APs.
+        share(frame.metrics_score)
     # NOTE: frame_ground_truth.transforms must stay copied: sharing it changed `distance_from_ego`
     #       in the criteria descriptions (something updates it during the copy's evaluation).
     return deepcopy(frame, memo)
@@ -515,6 +520,8 @@ def filter_frame_by_distance(
     frame: PerceptionFrameResult,
     min_distance: Optional[float] = None,
     max_distance: Optional[float] = None,
+    *,
+    evaluate_metrics: bool = True,
 ) -> PerceptionFrameResult:
     """Filter frame results by distance.
 
@@ -522,11 +529,13 @@ def filter_frame_by_distance(
         frame (PerceptionFrameResult): Frame result.
         min_distance (Optional[float], optional): Min distance range. Defaults to None.
         max_distance (Optional[float], optional): Max distance range. Defaults to None.
+        evaluate_metrics (bool): If False, the filtered frame's `metrics_score` is not
+            re-evaluated (only `pass_fail_result` is). Defaults to True.
 
     Returns:
         PerceptionFrameResult: Filtered frame results.
     """
-    ret_frame = _copy_frame_for_filtering(frame)
+    ret_frame = _copy_frame_for_filtering(frame, share_metrics=not evaluate_metrics)
 
     if min_distance is not None:
         min_distance_list = [min_distance] * len(ret_frame.target_labels)
@@ -564,7 +573,7 @@ def filter_frame_by_distance(
         min_distance_list=min_distance_list,
         transforms=ret_frame.frame_ground_truth.transforms,
     )
-    ret_frame.evaluate_frame()
+    ret_frame.evaluate_frame(evaluate_metrics=evaluate_metrics)
 
     return ret_frame
 
@@ -573,6 +582,8 @@ def filter_frame_by_region(
     frame: PerceptionFrameResult,
     x_position: tuple[float, float] = None,
     y_position: tuple[float, float] = None,
+    *,
+    evaluate_metrics: bool = True,
 ) -> PerceptionFrameResult:
     """Filter frame results by region which is x axis and y axis.
 
@@ -580,11 +591,13 @@ def filter_frame_by_region(
         frame (PerceptionFrameResult): Frame result.
         x_position (tuple[float, float], optional): x-axis range. Defaults to None.
         y_position (tuple[float, float], optional): y-axis range. Defaults to None.
+        evaluate_metrics (bool): If False, the filtered frame's `metrics_score` is not
+            re-evaluated (only `pass_fail_result` is). Defaults to True.
 
     Returns:
         PerceptionFrameResult: Filtered frame results.
     """
-    ret_frame = _copy_frame_for_filtering(frame)
+    ret_frame = _copy_frame_for_filtering(frame, share_metrics=not evaluate_metrics)
 
     if x_position is not None:
         min_x_position_list = [x_position[0]] * len(ret_frame.target_labels)
@@ -632,6 +645,6 @@ def filter_frame_by_region(
         min_y_position_list=min_y_position_list,
         transforms=ret_frame.frame_ground_truth.transforms,
     )
-    ret_frame.evaluate_frame()
+    ret_frame.evaluate_frame(evaluate_metrics=evaluate_metrics)
 
     return ret_frame

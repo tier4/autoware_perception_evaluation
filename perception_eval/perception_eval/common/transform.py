@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import itertools
+
 from typing import Any
 from typing import Dict
 from typing import Iterator
@@ -19,6 +21,11 @@ from .schema import FrameID
 
 RotationType = TypeVar("RotationType", ArrayLike, Quaternion)
 FrameIDType = TypeVar("FrameIDType", str, FrameID)
+
+
+#: values of the matrices of a TransformDict -> its content id (see TransformDict.content_id)
+_CONTENT_IDS: Dict[Tuple[Any, ...], int] = {}
+_CONTENT_COUNTER = itertools.count()
 
 
 class TransformDict:
@@ -48,6 +55,26 @@ class TransformDict:
         # Inverses computed on demand by `transform()`. Not part of `__data` (keys(), items(),
         # serialization() are unchanged) and not pickled (`__reduce__` rebuilds from matrices).
         self.__inverse_cache: Dict[Tuple[Any, Any], HomogeneousMatrix] = {}
+        self.__content_id: Optional[int] = None
+
+    @property
+    def content_id(self) -> int:
+        """Small int naming the values of the registered matrices (equal values, equal id).
+
+        Copies of a TransformDict get the same id, so results computed from the transforms can be
+        cached across copies (see `DynamicObject.get_distance_bev`).
+        """
+        if self.__content_id is None:
+            content = tuple(
+                (key.src, key.dst, mat.matrix.tobytes()) for key, mat in self.__data.items()
+            )
+            content_id = _CONTENT_IDS.get(content)
+            if content_id is None:
+                if len(_CONTENT_IDS) > 100000:
+                    _CONTENT_IDS.clear()
+                content_id = _CONTENT_IDS[content] = next(_CONTENT_COUNTER)
+            self.__content_id = content_id
+        return self.__content_id
 
     def __reduce__(self) -> Tuple[TransformDict, Tuple[Any]]:
         """Serialization and deserialization of the object with pickling."""
@@ -84,6 +111,7 @@ class TransformDict:
             key = self.load_key(src, dst)
         self.__data[key] = value
         self.__inverse_cache.clear()
+        self.__content_id = None
 
     def __delitem__(self, key: TransformKeyType) -> None:
         if not isinstance(key, TransformKey):
@@ -91,6 +119,7 @@ class TransformDict:
             key = self.load_key(src, dst)
         del self.__data[key]
         self.__inverse_cache.clear()
+        self.__content_id = None
 
     def __len__(self) -> int:
         return len(self.__data)
@@ -451,7 +480,11 @@ class HomogeneousMatrix:
         Returns:
             NDArray: Transformed 3D position.
         """
-        return self.matrix.dot(np.append(np.asarray(position, dtype=float), 1.0))[:3]
+        # same vector as np.append(np.asarray(position, dtype=float), 1.0), without the copies
+        vector = np.empty(4)
+        vector[:3] = position
+        vector[3] = 1.0
+        return self.matrix.dot(vector)[:3]
 
     def __transform_position_and_rotation(
         self, position: ArrayLike, rotation: Union[ArrayLike, Quaternion]

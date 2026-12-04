@@ -674,7 +674,19 @@ def _is_target_object(
         position_ = dynamic_object.state.position
         bev_distance_ = dynamic_object.get_distance_bev()
     elif dynamic_object.state.position is not None and transforms is not None:
-        position_ = transforms.transform((dynamic_object.frame_id, FrameID.BASE_LINK), dynamic_object.state.position)
+        # The position is read only by the x/y filters below; without them its transform is skipped
+        # (get_distance_bev() transforms the same position, so a missing transform still raises).
+        uses_position = (
+            max_x_position_list is not None
+            or min_x_position_list is not None
+            or max_y_position_list is not None
+            or min_y_position_list is not None
+        )
+        position_ = (
+            transforms.transform((dynamic_object.frame_id, FrameID.BASE_LINK), dynamic_object.state.position)
+            if uses_position
+            else None
+        )
         bev_distance_ = dynamic_object.get_distance_bev(transforms)
     else:
         position_ = bev_distance_ = None
