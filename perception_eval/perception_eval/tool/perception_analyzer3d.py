@@ -528,7 +528,11 @@ class PerceptionAnalyzer3D(PerceptionAnalyzerBase):
         if distance is not None:
             assert isinstance(distance, Iterable) and len(distance) == 2
             min_distance, max_distance = distance
-            frame_results = [filter_frame_by_distance(frame, min_distance, max_distance) for frame in frame_results]
+            # get_metrics_score() reads the filtered objects only, not each frame's metrics_score
+            frame_results = [
+                filter_frame_by_distance(frame, min_distance, max_distance, evaluate_metrics=False)
+                for frame in frame_results
+            ]
 
         if area is not None:
             frame_results = extract_area_results(
