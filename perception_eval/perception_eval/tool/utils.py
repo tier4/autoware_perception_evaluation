@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+
 from copy import deepcopy
 from enum import Enum
 from typing import Any
@@ -476,6 +477,40 @@ def get_aligned_timestamp(df: pd.DataFrame) -> np.ndarray:
     return np.array(scene_axes)
 
 
+def _copy_frame_for_filtering(frame: PerceptionFrameResult) -> PerceptionFrameResult:
+    """`deepcopy(frame)` that shares the object results and objects instead of duplicating them.
+
+    The filters below build new lists and dicts, and `evaluate_frame()` assigns new lists and
+    writes into the copied containers (metrics_score, pass_fail_result, frame_ground_truth); no
+    code assigns to an object result or object. Pre-registering those objects in the deepcopy
+    memo therefore keeps the copy's behaviour identical while skipping the bulk of the copying,
+    which was about a third of the remaining perception scoring time.
+    """
+    memo: Dict[int, Any] = {}
+
+    def share(obj: Any) -> None:
+        if obj is not None:
+            memo[id(obj)] = obj
+
+    def share_result(result: DynamicObjectWithPerceptionResult) -> None:
+        share(result)
+        share(result.estimated_object)
+        share(result.ground_truth_object)
+
+    for result in frame.object_results or []:
+        share_result(result)
+    for per_label in (frame.nuscene_object_results or {}).values():
+        for per_threshold in per_label.values():
+            for results in per_threshold.values():
+                for result in results:
+                    share_result(result)
+    for obj in frame.frame_ground_truth.objects:
+        share(obj)
+    # NOTE: frame_ground_truth.transforms must stay copied: sharing it changed `distance_from_ego`
+    #       in the criteria descriptions (something updates it during the copy's evaluation).
+    return deepcopy(frame, memo)
+
+
 def filter_frame_by_distance(
     frame: PerceptionFrameResult,
     min_distance: Optional[float] = None,
@@ -491,7 +526,7 @@ def filter_frame_by_distance(
     Returns:
         PerceptionFrameResult: Filtered frame results.
     """
-    ret_frame = deepcopy(frame)
+    ret_frame = _copy_frame_for_filtering(frame)
 
     if min_distance is not None:
         min_distance_list = [min_distance] * len(ret_frame.target_labels)
@@ -549,7 +584,7 @@ def filter_frame_by_region(
     Returns:
         PerceptionFrameResult: Filtered frame results.
     """
-    ret_frame = deepcopy(frame)
+    ret_frame = _copy_frame_for_filtering(frame)
 
     if x_position is not None:
         min_x_position_list = [x_position[0]] * len(ret_frame.target_labels)
