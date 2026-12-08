@@ -390,12 +390,13 @@ class PerceptionAnalyzer3D(PerceptionAnalyzerBase):
         if df is None:
             df = self.df
 
-        mask = np.array(
-            [
-                [np.logical_and(distance[0] <= group["distance"], group["distance"] < distance[1]).any()] * 2
-                for _, group in df.groupby(level=0)
-            ]
-        ).reshape(-1)
+        # per object pair (level 0 = ground truth + estimation rows): kept when either row is in range;
+        # same mask as building it group by group, without the Python loop over the groups
+        in_range = (distance[0] <= df["distance"]) & (df["distance"] < distance[1])
+        per_pair = in_range.groupby(level=0).any().to_numpy()
+        if len(per_pair) == 0:
+            return df[np.array([]).reshape(-1)]
+        mask = np.repeat(per_pair, 2)
         return df[mask]
 
     def analyze(
@@ -528,7 +529,11 @@ class PerceptionAnalyzer3D(PerceptionAnalyzerBase):
         if distance is not None:
             assert isinstance(distance, Iterable) and len(distance) == 2
             min_distance, max_distance = distance
-            frame_results = [filter_frame_by_distance(frame, min_distance, max_distance) for frame in frame_results]
+            # get_metrics_score() reads the filtered objects only, not each frame's metrics_score
+            frame_results = [
+                filter_frame_by_distance(frame, min_distance, max_distance, evaluate_metrics=False)
+                for frame in frame_results
+            ]
 
         if area is not None:
             frame_results = extract_area_results(
