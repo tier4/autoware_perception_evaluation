@@ -319,7 +319,11 @@ def _get_transforms(nusc: NuScenes, sample_data_token: str) -> List[HomogeneousM
         sensor_position = cs_record["translation"]
         sensor_rotation = Quaternion(cs_record["rotation"])
         sensor_record = nusc.get("sensor", cs_record["sensor_token"])
-        sensor_frame_id = FrameID.from_value(sensor_record["channel"])
+        try:
+            sensor_frame_id = FrameID.from_value(sensor_record["channel"])
+        except ValueError:
+            # Skip sensors without a FrameID, e.g. per-lidar channels (LIDAR_REAR_UPPER) next to LIDAR_CONCAT.
+            continue
         sensor2ego = HomogeneousMatrix(sensor_position, sensor_rotation, src=sensor_frame_id, dst=FrameID.BASE_LINK)
         sensor2map = ego2map.dot(sensor2ego)
         matrices.extend((sensor2ego, sensor2map))
@@ -351,7 +355,10 @@ def _load_raw_data(nusc: NuScenes, sample_token: str) -> Dict[FrameID, NDArray]:
     sample = nusc.get("sample", sample_token)
     output: Dict[FrameID, NDArray] = {}
     for sensor_name, sample_data_token in sample["data"].items():
-        frame_id = FrameID.from_value(sensor_name)
+        try:
+            frame_id = FrameID.from_value(sensor_name)
+        except ValueError:
+            continue
         filepath: str = nusc.get_sample_data_path(sample_data_token)
         if osp.basename(filepath).endswith("bin"):
             raw_data = np.fromfile(filepath, dtype=np.float32).reshape(-1, 5)[:, :4]
