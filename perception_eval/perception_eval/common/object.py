@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# cspell: ignore tobytes
+
 from __future__ import annotations
 
 import math
@@ -20,6 +22,7 @@ from typing import Dict
 from typing import List
 from typing import Optional
 from typing import Tuple
+import weakref
 
 import numpy as np
 from perception_eval.common.label import Label
@@ -34,7 +37,6 @@ from perception_eval.common.state import set_object_paths
 from perception_eval.common.transform import TransformDict
 from pyquaternion import Quaternion
 from shapely.geometry import Polygon
-import weakref
 
 #: id(object) -> (weakref to the object, state key, footprint polygon, footprint kept alive)
 _FOOTPRINT_CACHE: Dict[int, Tuple[Any, Tuple[Any, ...], Polygon, Any]] = {}

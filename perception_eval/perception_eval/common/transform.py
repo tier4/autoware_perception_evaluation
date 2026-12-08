@@ -1,7 +1,8 @@
+# cspell: ignore tobytes
+
 from __future__ import annotations
 
 import itertools
-
 from typing import Any
 from typing import Dict
 from typing import Iterator
@@ -65,9 +66,7 @@ class TransformDict:
         cached across copies (see `DynamicObject.get_distance_bev`).
         """
         if self.__content_id is None:
-            content = tuple(
-                (key.src, key.dst, mat.matrix.tobytes()) for key, mat in self.__data.items()
-            )
+            content = tuple((key.src, key.dst, mat.matrix.tobytes()) for key, mat in self.__data.items())
             content_id = _CONTENT_IDS.get(content)
             if content_id is None:
                 if len(_CONTENT_IDS) > 100000:

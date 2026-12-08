@@ -554,14 +554,14 @@ class PerceptionAnalyzerBase(ABC):
         concat: List[pd.DataFrame] = []
         if len(self) > 0:
             concat.append(self.df)
-        frame_dfs, _ = self._frame_dataframes(frame, len(self.df) // 2)
+        frame_dfs, _ = self._frame_data_frames(frame, len(self.df) // 2)
         concat.extend(frame_dfs)
         if len(concat) > 0:
             self.__df = pd.concat(concat)
 
         return self.__df
 
-    def _frame_dataframes(self, frame: PerceptionFrameResult, start: int) -> Tuple[List[pd.DataFrame], int]:
+    def _frame_data_frames(self, frame: PerceptionFrameResult, start: int) -> Tuple[List[pd.DataFrame], int]:
         """DataFrames of one frame (TP, FP, TN, FN, the non-empty ones) and the next start index."""
         self.__transforms[str(self.num_scene)][str(frame.frame_name)] = frame.frame_ground_truth.transforms
         dfs: List[pd.DataFrame] = []
@@ -603,7 +603,7 @@ class PerceptionAnalyzerBase(ABC):
             concat.append(self.df)
         start = len(self.df) // 2
         for frame in tqdm(frame_results, "Updating DataFrame"):
-            frame_dfs, start = self._frame_dataframes(frame, start)
+            frame_dfs, start = self._frame_data_frames(frame, start)
             concat.extend(frame_dfs)
         if len(concat) > 0:
             self.__df = pd.concat(concat)
