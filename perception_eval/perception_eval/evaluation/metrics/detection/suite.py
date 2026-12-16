@@ -29,6 +29,8 @@ chains both steps; prepared samples of several scenes can be pooled before the s
 from __future__ import annotations
 
 from logging import getLogger
+import multiprocessing
+import os
 from typing import Any
 from typing import Dict
 from typing import List
@@ -180,7 +182,7 @@ class AdvancedDetectionSuite:
         counts: Dict[str, int] = {key: 0 for key in COUNT_KEYS}
         counts["input_frames"] = len(frames)
         warnings: List[str] = []
-        prepared = [self._prepare_frame(frame, labels, warnings, counts) for frame in frames]
+        prepared = self._prepare_frames(frames, labels, warnings, counts)
         prepared = [frame for frame in prepared if frame is not None]
         # Frame names repeat across a scene, so per-frame warnings report too few: also report totals once.
         if counts["skipped_frames"]:
@@ -206,6 +208,42 @@ class AdvancedDetectionSuite:
             counts=counts,
             warnings=tuple(warnings),
         )
+
+    def _prepare_frames(
+        self,
+        frames: Sequence[DetectionFrame],
+        target_labels: Sequence[Any],
+        warnings: List[str],
+        counts: Dict[str, int],
+    ) -> List[Optional[PreparedFrame]]:
+        """Prepare every frame, in forked worker processes when more than one worker is configured.
+
+        Frames are independent here, so the result (frames, counts and warnings, all in frame
+        order) is the same as the serial loop. The map, filters and collision provider are built
+        in the parent first so the workers inherit them instead of loading the map again.
+        """
+        workers = _prepare_workers(len(frames))
+        if workers <= 1:
+            return [self._prepare_frame(frame, target_labels, warnings, counts) for frame in frames]
+        _ = self.filters
+        _ = self._collision
+        global _PREPARE_STATE  # noqa: PLW0603 - read by the forked workers
+        _PREPARE_STATE = (self, frames, target_labels)
+        try:
+            chunk = max(1, -(-len(frames) // (workers * 4)))
+            ranges = [(start, min(start + chunk, len(frames))) for start in range(0, len(frames), chunk)]
+            with multiprocessing.get_context("fork").Pool(workers) as pool:
+                parts = pool.map(_prepare_chunk, ranges, chunksize=1)
+        finally:
+            _PREPARE_STATE = None
+        prepared: List[Optional[PreparedFrame]] = []
+        for part_frames, part_counts, part_warnings in parts:
+            prepared.extend(part_frames)
+            for key, value in part_counts.items():
+                counts[key] = counts.get(key, 0) + value
+            for message in part_warnings:
+                _warn(warnings, message)
+        return prepared
 
     def _prepare_frame(
         self,
@@ -408,6 +446,32 @@ class AdvancedDetectionSuite:
                 sample = sample.fold_labels(lut)
             samples.append(sample)
         return samples
+
+
+_PREPARE_STATE: Optional[Tuple[Any, Sequence[DetectionFrame], Sequence[Any]]] = None
+
+
+def _prepare_workers(n_frames: int) -> int:
+    """Worker processes for :meth:`AdvancedDetectionSuite.prepare`.
+
+    ``PERCEPTION_EVAL_PREPARE_WORKERS`` wins; otherwise dlr2's ``DLR2_SCORE_WORKERS`` (the
+    scoring worker count within the pod CPU limit) is reused. At least 8 frames per worker.
+    """
+    value = os.environ.get("PERCEPTION_EVAL_PREPARE_WORKERS") or os.environ.get("DLR2_SCORE_WORKERS") or "1"
+    try:
+        workers = int(value)
+    except ValueError:
+        workers = 1
+    return max(1, min(workers, n_frames // 8))
+
+
+def _prepare_chunk(bounds: Tuple[int, int]) -> Tuple[List[Optional[PreparedFrame]], Dict[str, int], List[str]]:
+    """Prepare frames ``[start, stop)`` in a forked worker (state inherited from the parent)."""
+    suite, frames, target_labels = _PREPARE_STATE
+    counts: Dict[str, int] = {}
+    warnings: List[str] = []
+    part = [suite._prepare_frame(frames[i], target_labels, warnings, counts) for i in range(*bounds)]
+    return part, counts, warnings
 
 
 def _warn(warnings: List[str], message: str) -> None:

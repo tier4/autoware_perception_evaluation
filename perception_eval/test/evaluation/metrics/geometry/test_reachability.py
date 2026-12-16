@@ -18,6 +18,7 @@ from math import inf
 from math import isclose
 from math import pi
 import unittest
+from unittest import mock
 
 import numpy as np
 from perception_eval.evaluation.metrics.geometry.reachability import Agent
@@ -169,3 +170,33 @@ class TestReachability(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestArcPoints(unittest.TestCase):
+    """The vectorized arc points equal :func:`_arc_endpoint` bit for bit, on both code paths."""
+
+    def _check(self) -> None:
+        from perception_eval.evaluation.metrics.geometry import reachability
+
+        rng = np.random.default_rng(0)
+        for _ in range(200):
+            x, y, heading = rng.uniform(-1e4, 1e4), rng.uniform(-1e4, 1e4), rng.uniform(-3.2, 3.2)
+            kmax, length = rng.uniform(1e-3, 0.5), rng.uniform(0.0, 40.0)
+            kappas = np.linspace(-kmax, kmax, 9)
+            kappas[4] = 0.0
+            lengths = np.linspace(0.0, length, 9)
+            points = reachability._arc_points(x, y, heading, kappas, lengths)
+            for i, kappa in enumerate(kappas):
+                for j, s in enumerate(lengths):
+                    ex, ey = reachability._arc_endpoint(x, y, heading, float(kappa), float(s))
+                    self.assertEqual(points[i, j, 0], ex)
+                    self.assertEqual(points[i, j, 1], ey)
+
+    def test_arc_points_vectorized_or_libm(self):
+        self._check()
+
+    def test_arc_points_math_loop(self):
+        from perception_eval.evaluation.metrics.geometry import reachability
+
+        with mock.patch.object(reachability, "_NUMPY_TRIG_IS_LIBM", False):
+            self._check()
