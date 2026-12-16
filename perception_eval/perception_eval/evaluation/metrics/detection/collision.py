@@ -141,9 +141,18 @@ class CollisionTTC:
             raise ValueError(f"labels must index class_names ({len(self.class_names)} classes).")
 
         lanelet_map = self.map_provider.get(scene_id)
-        drivable = lanelet_map.region_union(self.region)
-        ego = ego_collision_agent(lanelet_map, ego2map, self.max_speed_mps, self.ego_body_radius_m)
-        frame = EgoReachability(ego, drivable, self.params)
+        # The ground truth and the predictions of one frame share ego and its reachable fronts:
+        # keep the last frame's EgoReachability (its fronts are built lazily and cached).
+        ego2map_arr = np.asarray(ego2map, dtype=np.float64)
+        key = (scene_id, id(lanelet_map), ego2map_arr.tobytes())
+        cached = getattr(self, "_ego_cache", None)
+        if cached is not None and cached[0] == key:
+            ego, frame = cached[1], cached[2]
+        else:
+            drivable = lanelet_map.region_union(self.region)
+            ego = ego_collision_agent(lanelet_map, ego2map, self.max_speed_mps, self.ego_body_radius_m)
+            frame = EgoReachability(ego, drivable, self.params)
+            self._ego_cache = (key, ego, frame)
         footprints = box_footprints_map(boxes, ego2map)
         centroids = np.array([[p.centroid.x, p.centroid.y] for p in footprints], dtype=np.float64)
 
