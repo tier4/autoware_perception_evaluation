@@ -375,6 +375,7 @@ class PerceptionEvaluationManager(_EvaluationManagerBase):
             matching_label_policy=self.evaluator_config.label_params["matching_label_policy"],
             transforms=frame_ground_truth.transforms,
             matching_class_agnostic_fps=self.evaluator_config.label_params["matching_class_agnostic_fps"],
+            shape_duplicate_distance=self.evaluator_config.label_params.get("shape_duplicate_distance"),
         )
         return matcher.match(estimated_objects, frame_ground_truth.objects)
 
@@ -405,6 +406,7 @@ class PerceptionEvaluationManager(_EvaluationManagerBase):
             matchable_thresholds=self.filtering_params["max_matchable_radii"],
             transforms=frame_ground_truth.transforms,
             uuid_matching_first=self.filtering_params["uuid_matching_first"],
+            shape_duplicate_distance=self.evaluator_config.label_params.get("shape_duplicate_distance"),
         )
 
         if self.evaluator_config.filtering_params.get("target_uuids"):
