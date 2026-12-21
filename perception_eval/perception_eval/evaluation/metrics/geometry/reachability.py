@@ -63,7 +63,9 @@ import numpy as np
 from numpy.typing import NDArray
 from perception_eval.evaluation.metrics.geometry.shapely_compat import get_parts
 from perception_eval.evaluation.metrics.geometry.shapely_compat import Prepared
+from perception_eval.evaluation.metrics.geometry.shapely_compat import SHAPELY_2
 from perception_eval.evaluation.metrics.geometry.shapely_compat import union_all
+import shapely
 from shapely.geometry import box
 from shapely.geometry import LineString
 from shapely.geometry import Point
@@ -156,6 +158,82 @@ def _arc_endpoint(x: float, y: float, heading: float, kappa: float, length: floa
     return (ex, ey)
 
 
+def _numpy_trig_is_libm() -> bool:
+    """Whether NumPy's float64 sin/cos are the C library's (bit-identical to ``math.sin``/``math.cos``).
+
+    NumPy (1.22 to 2.x) only replaces them with its own SIMD versions on AVX-512 (SKX) CPUs.
+    """
+    try:
+        from numpy.core._multiarray_umath import __cpu_features__ as features
+    except ImportError:  # pragma: no cover - other NumPy layouts
+        try:
+            from numpy._core._multiarray_umath import __cpu_features__ as features
+        except ImportError:
+            return False
+    return not (features.get("AVX512_SKX") or features.get("AVX512F"))
+
+
+_NUMPY_TRIG_IS_LIBM = _numpy_trig_is_libm()
+
+
+def _arc_points(x: float, y: float, heading: float, kappas: NDArray, lengths: NDArray) -> NDArray[np.float64]:
+    """``(K, S, 2)`` points of the arcs ``kappas`` sampled at ``lengths``, equal to :func:`_arc_endpoint`.
+
+    Same operations in the same order as :func:`_arc_endpoint`. The trigonometry is vectorized only
+    when NumPy's sin/cos are the C library's (bit-identical to ``math``); otherwise it loops over
+    ``math.sin``/``math.cos`` per element.
+    """
+    n_k, n_s = kappas.shape[0], lengths.shape[0]
+    out = np.empty((n_k, n_s, 2), dtype=np.float64)
+    cos_h, sin_h = cos(heading), sin(heading)
+    kappas = np.asarray(kappas, dtype=np.float64)
+    lengths = np.asarray(lengths, dtype=np.float64)
+    straight = np.abs(kappas) < 1e-9
+    if _NUMPY_TRIG_IS_LIBM:
+        if straight.any():
+            out[straight, :, 0] = x + lengths * cos_h
+            out[straight, :, 1] = y + lengths * sin_h
+        curved = ~straight
+        if curved.any():
+            kc = kappas[curved][:, None]
+            radius = 1.0 / kc
+            cx = x - radius * sin_h
+            cy = y + radius * cos_h
+            sx, sy = x - cx, y - cy
+            phi = lengths[None, :] * kc
+            c, sn = np.cos(phi), np.sin(phi)
+            out[curved, :, 0] = cx + sx * c - sy * sn
+            out[curved, :, 1] = cy + sx * sn + sy * c
+        return out
+    lengths_f = [float(s) for s in lengths]
+    for i in range(n_k):
+        kappa = float(kappas[i])
+        row = out[i]
+        if straight[i]:
+            for j, s in enumerate(lengths_f):
+                row[j, 0] = x + s * cos_h
+                row[j, 1] = y + s * sin_h
+            continue
+        radius = 1.0 / kappa
+        cx = x - radius * sin_h
+        cy = y + radius * cos_h
+        sx, sy = x - cx, y - cy
+        for j, s in enumerate(lengths_f):
+            phi = s * kappa
+            c, sn = cos(phi), sin(phi)
+            row[j, 0] = cx + sx * c - sy * sn
+            row[j, 1] = cy + sx * sn + sy * c
+    return out
+
+
+def _covers_lines(prepared: Prepared, arcs: NDArray) -> NDArray[np.bool_]:
+    """``prepared.covers(LineString(arc))`` for every arc of ``arcs`` (``(K, S, 2)``), vectorized."""
+    if prepared.is_empty:
+        return np.zeros((arcs.shape[0],), dtype=bool)
+    lines = shapely.linestrings(arcs)
+    return np.asarray(shapely.covers(prepared.geometry, lines), dtype=bool)
+
+
 def _as_prepared(drivable: BaseGeometry) -> Prepared:
     return drivable if isinstance(drivable, Prepared) else Prepared(drivable)
 
@@ -176,13 +254,25 @@ def wheeled_front(agent: Agent, t: float, params: ReachabilityParams, drivable: 
         return Point(agent.x, agent.y).buffer(1e-3)
     kmax = 1.0 / params.turn_radius(agent.speed)
     lengths = np.linspace(0.0, length, params.arc_samples)
+    kappas = np.linspace(-kmax, kmax, params.arc_samples)
     runs: List[List[Tuple[float, float]]] = [[]]
-    for kappa in np.linspace(-kmax, kmax, params.arc_samples):
-        arc = [_arc_endpoint(agent.x, agent.y, agent.heading, float(kappa), float(s)) for s in lengths]
-        if prepared.covers(LineString(arc)):
-            runs[-1].append(arc[-1])
-        elif runs[-1]:
-            runs.append([])
+    if SHAPELY_2:
+        # All arcs at once: the endpoints with the same arithmetic as _arc_endpoint (math.sin/cos
+        # per element, so the coordinates are bit-identical), one vectorized covers() call.
+        arcs = _arc_points(agent.x, agent.y, agent.heading, kappas, lengths)
+        covered = _covers_lines(prepared, arcs)
+        for index in range(kappas.shape[0]):
+            if covered[index]:
+                runs[-1].append((float(arcs[index, -1, 0]), float(arcs[index, -1, 1])))
+            elif runs[-1]:
+                runs.append([])
+    else:  # pragma: no cover - shapely 1.8
+        for kappa in kappas:
+            arc = [_arc_endpoint(agent.x, agent.y, agent.heading, float(kappa), float(s)) for s in lengths]
+            if prepared.covers(LineString(arc)):
+                runs[-1].append(arc[-1])
+            elif runs[-1]:
+                runs.append([])
     body = min(agent.body_radius, length)
     pieces = [(LineString(run) if len(run) > 1 else Point(run[0])).buffer(body) for run in runs if run]
     if not pieces:
