@@ -470,7 +470,7 @@ class PerceptionAnalyzerBase(ABC):
     def __len__(self) -> int:
         return len(self.df)
 
-    # TODO(vividf): duplicate code as get_scene_result function in percpetion_evaluation_manager.py
+    # TODO(vividf): duplicate code as get_scene_result function in perception_evaluation_manager.py
     def get_metrics_score(self, frame_results: List[PerceptionFrameResult], *, advanced: bool = False) -> MetricsScore:
         """Returns the metrics score for each evaluator
 

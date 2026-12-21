@@ -30,6 +30,7 @@ from perception_eval.common.evaluation_task import EvaluationTask
 from perception_eval.common.label import LabelType
 from perception_eval.common.label import TrafficLightLabel
 from perception_eval.common.schema import FrameID
+from perception_eval.common.shape import ShapeType
 from perception_eval.common.threshold import get_label_threshold
 from perception_eval.common.transform import TransformDict
 from perception_eval.evaluation.matching import CenterDistanceBEVMatching
@@ -422,6 +423,9 @@ class NuscenesObjectMatcher:
                 estimated_objects=estimated_objects_sorted,
                 ground_truth_objects=ground_truth_objects,
                 matching_method_module=matching_method_module,
+                max_threshold=max(
+                    (t for thresholds in label_to_thresholds_map.values() for t in thresholds), default=None
+                ),
             )
 
             object_results = self._add_matchable_bounding_boxes(
@@ -548,7 +552,7 @@ class NuscenesObjectMatcher:
         Add matchable bounding boxes to the object results.
         1) It iterates over all estimated objects and finds the best matching ground truth objects for each threshold.
         2) Then, it updates the matched indices and object results with the best matching ground truth objects.
-        3) If it allows matching clas_agnostic fps, then it matches the unmatched estimated objects to unmatched ground truth objects.
+        3) If it allows matching class-agnostic fps, then it matches the unmatched estimated objects to unmatched ground truth objects.
         4) Finally, it adds false positives to the object results. If the task is fail/pass validation, don't need to add false positives.
 
         This function is used for all matching modes except for TLR_CLASSIFICATION.
@@ -748,6 +752,7 @@ class NuscenesObjectMatcher:
         estimated_objects: List[ObjectType],
         ground_truth_objects: List[ObjectType],
         matching_method_module: Callable,
+        max_threshold: Optional[float] = None,
     ) -> Optional[MatchingMatrices]:
         """
         Compute a matrix of MatchingMethod instances for all est-gt pairs.
@@ -764,12 +769,67 @@ class NuscenesObjectMatcher:
         matching_methods = np.empty((len(estimated_objects), len(ground_truth_objects)), dtype=object)
         matching_valid_masks = np.zeros_like(matching_methods)
 
+        # A pair that is provably farther apart than the largest threshold can never be matched, so its
+        # (expensive) matching score is not computed: it gets a placeholder whose value is +inf, which is never
+        # better than a computed score nor than any threshold, so the matching result is unchanged. In dense
+        # scenes (hundreds of objects per frame) this removes most of the per-frame matching cost.
+        lower_bound = _distance_lower_bound(
+            estimated_objects, ground_truth_objects, matching_method_module, max_threshold
+        )
+
         for i, est_obj in enumerate(estimated_objects):
             for j, gt_obj in enumerate(ground_truth_objects):
-                matching_methods[i, j] = matching_method_module(est_obj, gt_obj, self.transforms)
+                if lower_bound is not None and lower_bound[i, j] > max_threshold:
+                    matching_methods[i, j] = matching_method_module.unmatchable()
+                else:
+                    matching_methods[i, j] = matching_method_module(est_obj, gt_obj, self.transforms)
                 matching_valid_masks[i, j] = self.matching_label_policy.is_matchable(est_obj, gt_obj)
 
         return MatchingMatrices(matching_methods=matching_methods, matching_valid_masks=matching_valid_masks)
+
+
+#: matching modes whose value is a center distance (3D or BEV), bounded below by the BEV center distance
+_CENTER_DISTANCE_MODES = (MatchingMode.CENTERDISTANCE, MatchingMode.CENTERDISTANCEBEV)
+
+
+def _distance_lower_bound(
+    estimated_objects: List[ObjectType],
+    ground_truth_objects: List[ObjectType],
+    matching_method_module: Callable,
+    max_threshold: Optional[float],
+) -> Optional[np.ndarray]:
+    """A lower bound ``(num_est, num_gt)`` of each pair's matching value, or None when it does not apply.
+
+    - Center distance (3D or BEV): at least the BEV center distance.
+    - Plane distance: the RMS of two corner-to-corner BEV distances. Each corner lies inside the circle of
+      radius ``r`` (see ``PlaneDistanceMatching.bev_radius``) around its object's center, so two corners are at least as far apart
+      as the two circles are (``center distance - r_est - r_gt``), and so is the RMS of such distances.
+
+    IoU modes, objects in different frames and POLYGON ground truths (for which the plane distance raises)
+    are left to the full computation.
+    """
+    if max_threshold is None or not estimated_objects or not ground_truth_objects:
+        return None
+    mode = getattr(matching_method_module, "mode", None)
+    if mode not in _CENTER_DISTANCE_MODES and mode is not MatchingMode.PLANEDISTANCE:
+        return None
+    frame_id = estimated_objects[0].frame_id
+    if any(obj.frame_id != frame_id for obj in [*estimated_objects, *ground_truth_objects]):
+        return None
+
+    est_centers = np.array([obj.state.position[:2] for obj in estimated_objects], dtype=float)
+    gt_centers = np.array([obj.state.position[:2] for obj in ground_truth_objects], dtype=float)
+    bound = np.linalg.norm(est_centers[:, None, :] - gt_centers[None, :, :], axis=2)
+    if mode is MatchingMode.PLANEDISTANCE:
+        est_radius = np.array([PlaneDistanceMatching.bev_radius(obj) for obj in estimated_objects])
+        gt_radius = np.array(
+            [
+                np.inf if obj.state.shape_type == ShapeType.POLYGON else PlaneDistanceMatching.bev_radius(obj)
+                for obj in ground_truth_objects
+            ]
+        )
+        bound = bound - est_radius[:, None] - gt_radius[None, :]
+    return bound
 
 
 def get_object_results(
