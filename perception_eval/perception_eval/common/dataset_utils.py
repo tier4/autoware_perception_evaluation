@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+import logging
 import os.path as osp
 from typing import Any
 from typing import Dict
@@ -292,6 +294,26 @@ def _get_sample_boxes(nusc: NuScenes, sample_data_token: str, frame_id: FrameID)
     return boxes
 
 
+@lru_cache(maxsize=None)
+def _to_frame_id(channel: str) -> Optional[FrameID]:
+    """Convert a sensor channel name into FrameID.
+
+    Datasets may contain sensors which are not used for evaluation, e.g. the individual LiDARs before concatenation.
+    The warning is logged only once for each channel because of the cache.
+
+    Args:
+        channel (str): Sensor channel name.
+
+    Returns:
+        Optional[FrameID]: Corresponding FrameID instance, or None if the channel is not supported.
+    """
+    try:
+        return FrameID.from_value(channel)
+    except ValueError:
+        logging.warning(f"Skip unsupported sensor channel: {channel}")
+        return None
+
+
 def _get_transforms(nusc: NuScenes, sample_data_token: str) -> List[HomogeneousMatrix]:
     """Load transform matrices.
     Additionally, for traffic light cameras, add transforms from BASE_LINK to TRAFFIC_LIGHT.
@@ -317,7 +339,9 @@ def _get_transforms(nusc: NuScenes, sample_data_token: str) -> List[HomogeneousM
         sensor_position = cs_record["translation"]
         sensor_rotation = Quaternion(cs_record["rotation"])
         sensor_record = nusc.get("sensor", cs_record["sensor_token"])
-        sensor_frame_id = FrameID.from_value(sensor_record["channel"])
+        sensor_frame_id = _to_frame_id(sensor_record["channel"])
+        if sensor_frame_id is None:
+            continue
         sensor2ego = HomogeneousMatrix(sensor_position, sensor_rotation, src=sensor_frame_id, dst=FrameID.BASE_LINK)
         sensor2map = ego2map.dot(sensor2ego)
         matrices.extend((sensor2ego, sensor2map))
@@ -349,7 +373,9 @@ def _load_raw_data(nusc: NuScenes, sample_token: str) -> Dict[FrameID, NDArray]:
     sample = nusc.get("sample", sample_token)
     output: Dict[FrameID, NDArray] = {}
     for sensor_name, sample_data_token in sample["data"].items():
-        frame_id = FrameID.from_value(sensor_name)
+        frame_id = _to_frame_id(sensor_name)
+        if frame_id is None:
+            continue
         filepath: str = nusc.get_sample_data_path(sample_data_token)
         if osp.basename(filepath).endswith("bin"):
             raw_data = np.fromfile(filepath, dtype=np.float32).reshape(-1, 5)[:, :4]
