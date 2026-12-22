@@ -90,7 +90,7 @@ class DetectionConfusionMatrix:
             target_labels: Targeted label classes to compute confusion matrices.
 
         Returns:
-            A dict of confusion matrix with each matching threshold: {matching threshold: {label: ConfusionMatixData}}.
+            A dict of confusion matrix with each matching threshold: {matching threshold: {label: ConfusionMatrixData}}.
         """
         # confusion_matrix: {matching_threshold: {predicted_label: ConfusionMatrixData}}}
         matching_threshold_confusion_matrices = defaultdict(lambda: defaultdict(ConfusionMatrixData))
@@ -161,7 +161,7 @@ class DetectionConfusionMatrix:
 
         Args:
             matching_confusion_matrices: A dict of confusion matrix with each matching threshold:
-                {matching threshold: {label: ConfusionMatixData}}.
+                {matching threshold: {label: ConfusionMatrixData}}.
             target_labels: Targeted ground truth labels.
             matching_mode: Matching method to match between predicted and ground truth boxes.
             fig_size: Total figure size for the confusion matrix.

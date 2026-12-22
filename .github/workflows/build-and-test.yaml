@@ -1,18 +1,12 @@
 name: build-and-test
 
 on:
-  push:
-    branches:
-      - main
-      - develop
-    paths-ignore:
-      - "docs/**"
-      - "README.md"
   pull_request:
     paths-ignore:
       - "docs/**"
       - "README.md"
     types: [opened, edited, synchronize]
+  workflow_dispatch:
 
 jobs:
   build-and-test:
@@ -24,10 +18,10 @@ jobs:
         python-version: ["3.10", "3.12"]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.4.0
 
       - name: Define a cache dependency glob
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v5.4.2
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
@@ -47,4 +41,5 @@ jobs:
           uv run python -m test.perception_lsim test/sample_data/ --use_tmpdir
           uv run python -m test.perception_lsim2d test/sample_data/ --use_tmpdir
           uv run python -m test.sensing_lsim test/sample_data/ --use_tmpdir
+          uv run python -m test.segmentation_lsim --use_tmpdir
           uv run python -m test.eda test/sample_data/
