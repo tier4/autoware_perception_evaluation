@@ -122,6 +122,11 @@ class PerceptionEvaluationConfig(_EvaluationConfigBase):
             "matching_label_policy": matching_label_policy,
             "count_label_number": e_cfg.get("count_label_number", True),
             "matching_class_agnostic_fps": e_cfg.get("matching_class_agnostic_fps", False),
+            # Autoware can publish one physical object twice, as a bounding box and as a polygon, with
+            # different object ids. When set (in meters), an unmatched estimation that has a matched
+            # same-label estimation of the other shape type within this center distance is not counted
+            # as FP. None (default) keeps the previous behavior.
+            "shape_duplicate_distance": e_cfg.get("shape_duplicate_distance", None),
         }
         return l_params
 

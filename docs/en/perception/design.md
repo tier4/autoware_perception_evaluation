@@ -81,6 +81,7 @@
     | `allow_matching_unknown`      | `bool` |    No     | Whether allow to match unknown label estimation and GT (Default: `False`)                           |
     | `count_label_number`          | `bool` |    No     | Whether to count the number of loaded labels (Default: `True`)                                      |
     | `matching_class_agnostic_fps` | `bool` |    No     | Set True to match false positives to a different label (class-agnostic matching) (Default: `False`) |
+    | `shape_duplicate_distance` | `Optional[float]` |    No     | Max BEV center distance [m]. An unmatched estimation is not counted as FP when a matched estimation of the same label and the other shape type (bounding box / polygon) lies within it, for one object published twice with different object ids (Default: `None`, disabled) |
 
   - **3. Thresholds to determine TP/FP/FN for `DynamicObjectWithPerceptionResult`**
 

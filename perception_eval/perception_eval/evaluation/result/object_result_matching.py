@@ -101,8 +101,10 @@ class NuscenesObjectMatcher:
         uuid_matching_first: bool = False,
         matching_class_agnostic_fps: bool = False,
         transforms: Optional[TransformDict] = None,
+        shape_duplicate_distance: Optional[float] = None,
     ):
         self.evaluation_task = evaluation_task
+        self.shape_duplicate_distance = shape_duplicate_distance
         self.metrics_config = metrics_config
         self.matching_label_policy = matching_label_policy
         self.transforms = transforms
@@ -434,6 +436,11 @@ class NuscenesObjectMatcher:
                 matching_matrices=matching_matrices,
                 label_to_thresholds_map=label_to_thresholds_map,
             )
+
+            if self.shape_duplicate_distance is not None:
+                for label_results in object_results.values():
+                    for threshold, results in label_results.items():
+                        label_results[threshold] = drop_shape_duplicate_fps(results, self.shape_duplicate_distance)
 
             nuscene_object_results[matching_mode] = object_results
             label_threshold_pairs = [
@@ -842,6 +849,7 @@ def get_object_results(
     matchable_thresholds: Optional[List[float]] = None,
     transforms: Optional[TransformDict] = None,
     uuid_matching_first: bool = False,
+    shape_duplicate_distance: Optional[float] = None,
 ) -> List[DynamicObjectWithPerceptionResult]:
     """Returns list of DynamicObjectWithPerceptionResult.
 
@@ -862,6 +870,7 @@ def get_object_results(
         matchable_thresholds (Optional[List[float]]): Thresholds to be.
         transforms (Optional[TransformDict]): Transforms to be applied.
         uuid_matching_first (bool): Whether matching based on uuid first or not.
+        shape_duplicate_distance (Optional[float]): See `drop_shape_duplicate_fps`. None disables it.
 
     Returns:
         object_results (List[DynamicObjectWithPerceptionResult]): Object results list.
@@ -959,7 +968,55 @@ def get_object_results(
     if len(estimated_objects_) > 0 and evaluation_task.is_fp_validation() is False:
         object_results += _get_fp_object_results(estimated_objects_)
 
+    if shape_duplicate_distance is not None:
+        object_results = drop_shape_duplicate_fps(object_results, shape_duplicate_distance)
+
     return object_results
+
+
+def drop_shape_duplicate_fps(
+    object_results: List[DynamicObjectWithPerceptionResult],
+    max_distance: float,
+) -> List[DynamicObjectWithPerceptionResult]:
+    """Drop unmatched estimations that duplicate a matched estimation of the other shape type.
+
+    Autoware may publish the same physical object twice in one frame, once as a bounding box and once
+    as a polygon, each with its own object id. The matcher assigns one GT to one estimation, so the
+    other copy is always counted as FP. This removes such a copy: an estimation without a GT is
+    dropped when a matched estimation (with a GT) of the same label and a different shape type lies
+    within `max_distance` [m] of it in BEV center distance.
+
+    Args:
+        object_results (List[DynamicObjectWithPerceptionResult]): Results of a single frame.
+        max_distance (float): Maximum BEV center distance [m] between the two estimations.
+
+    Returns:
+        List[DynamicObjectWithPerceptionResult]: Results without the duplicated FPs.
+    """
+    matched = [r.estimated_object for r in object_results if r.ground_truth_object is not None]
+    if not matched:
+        return object_results
+
+    def shape_type(obj: ObjectType) -> Optional[ShapeType]:
+        shape = getattr(obj.state, "shape", None)
+        return shape.type if shape is not None else None
+
+    def is_duplicate(est: ObjectType) -> bool:
+        est_shape_type = shape_type(est)
+        if est_shape_type is None:
+            return False
+        est_xy = np.asarray(est.state.position[:2])
+        for other in matched:
+            if other.semantic_label.label != est.semantic_label.label:
+                continue
+            other_shape_type = shape_type(other)
+            if other_shape_type is None or other_shape_type == est_shape_type:
+                continue
+            if np.linalg.norm(np.asarray(other.state.position[:2]) - est_xy) <= max_distance:
+                return True
+        return False
+
+    return [r for r in object_results if r.ground_truth_object is not None or not is_duplicate(r.estimated_object)]
 
 
 def _get_object_results_with_id(
