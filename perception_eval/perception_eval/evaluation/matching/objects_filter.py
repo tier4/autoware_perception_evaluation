@@ -55,6 +55,7 @@ def filter_object_results(
     # They are currently unused and unnecessarily clutter the API.
     # Ensure no external calls rely on passing extra arguments before removing.
     *args,
+    use_ground_truth_position: bool = False,
     **kwargs,
 ) -> List[DynamicObjectWithPerceptionResult]:
     """Filter DynamicObjectWithPerceptionResult considering both estimated and ground truth objects based on critical object filter configuration.
@@ -105,6 +106,10 @@ def filter_object_results(
             Keep all `object_results` that their each uuid is in `target_uuids`
             only considering their `ground_truth_object`.
             Defaults to None.
+        use_ground_truth_position (bool): Whether to apply the position and distance ranges of a matched
+            `object_result` to its `ground_truth_object` only, which is the object `filter_objects` looks at when
+            the ground truths are filtered with the same ranges. An `object_result` without ground truth is still
+            filtered by its `estimated_object`. Defaults to False.
 
     Returns:
         filtered_object_results (List[DynamicObjectWithPerceptionResult]): Filtered object results list.
@@ -125,6 +130,7 @@ def filter_object_results(
             confidence_threshold_list,
             target_uuids,
             transforms,
+            use_ground_truth_position,
         ):
             filtered_object_results.append(object_result)
 
@@ -146,6 +152,7 @@ def filter_nuscene_object_results(
     target_uuids: Optional[List[str]] = None,
     transforms: Optional[TransformDict] = None,
     *args,
+    use_ground_truth_position: bool = False,
     **kwargs,
 ) -> Optional[Dict[MatchingMode, Dict[LabelType, Dict[float, List[DynamicObjectWithPerceptionResult]]]]]:
     """
@@ -198,6 +205,10 @@ def filter_nuscene_object_results(
             Keep all `object_results` that their each uuid is in `target_uuids`
             only considering their `ground_truth_object`.
             Defaults to None.
+        use_ground_truth_position (bool): Whether to apply the position and distance ranges of a matched
+            `object_result` to its `ground_truth_object` only, which is the object `filter_objects` looks at when
+            the ground truths are filtered with the same ranges. An `object_result` without ground truth is still
+            filtered by its `estimated_object`. Defaults to False.
 
     Returns:
         filtered_nuscene_object_results (Optional[
@@ -231,6 +242,7 @@ def filter_nuscene_object_results(
                         confidence_threshold_list,
                         target_uuids,
                         transforms,
+                        use_ground_truth_position,
                     )
                 ]
 
@@ -491,6 +503,7 @@ def _is_object_result_passing_filters(
     confidence_threshold_list: Optional[List[float]] = None,
     target_uuids: Optional[List[str]] = None,
     transforms: Optional[TransformDict] = None,
+    use_ground_truth_position: bool = False,
 ) -> bool:
     """
     Check whether a DynamicObjectWithPerceptionResult passes all specified filtering criteria.
@@ -530,24 +543,39 @@ def _is_object_result_passing_filters(
         target_uuids (Optional[List[str]]): Filter target list of ground truths' uuids.
             Keep all `dynamic_objects` that their each uuid is in `target_uuids`. Defaults to None.
         transforms (Optional[TransformDict]): Dictionary of transformations for position conversion.
+        use_ground_truth_position (bool): Whether to apply the position and distance ranges of a matched
+            object result to its ground truth object only. Defaults to False.
 
     Returns:
         bool: True if the object result satisfies all filter conditions, False otherwise.
     """
+    position_ranges = {
+        "max_x_position_list": max_x_position_list,
+        "min_x_position_list": min_x_position_list,
+        "max_y_position_list": max_y_position_list,
+        "min_y_position_list": min_y_position_list,
+        "max_distance_list": max_distance_list,
+        "min_distance_list": min_distance_list,
+    }
+
+    # The ground truths are filtered by their own position (`filter_objects`). When a matched pair is located
+    # by its ground truth too, a pair lying across the edge of a range stays with its ground truth, instead of
+    # being dropped while the ground truth is kept and counted as FN.
+    # A ground truth with FP label passes every range, so its pair is still located by the estimated object.
+    is_located_by_ground_truth: bool = (
+        use_ground_truth_position
+        and object_result.ground_truth_object is not None
+        and not object_result.ground_truth_object.semantic_label.is_fp()
+    )
 
     # Check estimated object
     is_target: bool = _is_target_object(
         dynamic_object=object_result.estimated_object,
         is_gt=False,
         target_labels=target_labels,
-        max_x_position_list=max_x_position_list,
-        min_x_position_list=min_x_position_list,
-        max_y_position_list=max_y_position_list,
-        min_y_position_list=min_y_position_list,
-        max_distance_list=max_distance_list,
-        min_distance_list=min_distance_list,
         confidence_threshold_list=confidence_threshold_list,
         transforms=transforms,
+        **({} if is_located_by_ground_truth else position_ranges),
     )
 
     # Check ground truth object if exists
@@ -557,15 +585,10 @@ def _is_object_result_passing_filters(
             is_gt=True,
             target_labels=target_labels,
             ignore_attributes=ignore_attributes,
-            max_x_position_list=max_x_position_list,
-            min_x_position_list=min_x_position_list,
-            max_y_position_list=max_y_position_list,
-            min_y_position_list=min_y_position_list,
-            max_distance_list=max_distance_list,
-            min_distance_list=min_distance_list,
             min_point_numbers=min_point_numbers,
             target_uuids=target_uuids,
             transforms=transforms,
+            **position_ranges,
         )
     elif target_uuids and object_result.ground_truth_object is None:
         is_target = False
