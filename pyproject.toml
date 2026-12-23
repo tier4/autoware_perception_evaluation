@@ -45,11 +45,5 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["perception_eval/perception_eval"]
 
-[tool.uv]
-override-dependencies = [
-  "opencv-python; sys_platform == 'never'",
-  "opencv-python-headless; sys_platform == 'never'",
-]
-
 [tool.ruff]
 line-length = 100
