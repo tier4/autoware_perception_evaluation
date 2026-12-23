@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# cspell: ignore tobytes
+
 from __future__ import annotations
 
 import math
@@ -20,6 +22,7 @@ from typing import Dict
 from typing import List
 from typing import Optional
 from typing import Tuple
+import weakref
 
 import numpy as np
 from perception_eval.common.label import Label
@@ -34,6 +37,11 @@ from perception_eval.common.state import set_object_paths
 from perception_eval.common.transform import TransformDict
 from pyquaternion import Quaternion
 from shapely.geometry import Polygon
+
+#: id(object) -> (weakref to the object, state key, footprint polygon, footprint kept alive)
+_FOOTPRINT_CACHE: Dict[int, Tuple[Any, Tuple[Any, ...], Polygon, Any]] = {}
+#: id(object) -> (weakref, (transforms content id, frame id, position), distance)
+_DISTANCE_BEV_CACHE: Dict[int, Tuple[Any, Tuple[Any, ...], float]] = {}
 
 
 class DynamicObject:
@@ -264,7 +272,21 @@ class DynamicObject:
         else:
             if transforms is None:
                 raise ValueError("transforms must be specified.")
-            position = transforms.transform((self.frame_id, FrameID.BASE_LINK), self.state.position)
+            # Filters ask for the same distance many times (once per criterion and filter), with
+            # copies of the same transforms: cache it per object and transform values.
+            position = self.state.position
+            key = (transforms.content_id, self.frame_id, position) if type(position) is tuple else None
+            if key is not None:
+                cached = _DISTANCE_BEV_CACHE.get(id(self))
+                if cached is not None and cached[0]() is self and cached[1] == key:
+                    return cached[2]
+            position = transforms.transform((self.frame_id, FrameID.BASE_LINK), position)
+            distance = math.hypot(position[0], position[1])
+            if key is not None:
+                if len(_DISTANCE_BEV_CACHE) > 400000:
+                    _DISTANCE_BEV_CACHE.clear()
+                _DISTANCE_BEV_CACHE[id(self)] = (weakref.ref(self), key, distance)
+            return distance
         return math.hypot(position[0], position[1])
 
     def get_heading_bev(self, transforms: Optional[TransformDict] = None) -> float:
@@ -330,6 +352,27 @@ class DynamicObject:
             center_position: (xc, yc)
             vector_center_to_corners[0]: (x0 - xc, y0 - yc)
         """
+        # The matching matrix asks for the same object's footprint once per pair. Reuse the
+        # polygon while the state that defines it is unchanged (states can be reassigned, e.g.
+        # by interpolation, so the key holds the values, not just the object).
+        state = self.state
+        key = (
+            id(state.footprint),
+            np.asarray(state.position, dtype=float).tobytes(),
+            np.asarray(state.orientation.q, dtype=float).tobytes(),
+            scale,
+        )
+        cached = _FOOTPRINT_CACHE.get(id(self))
+        if cached is not None and cached[0]() is self and cached[1] == key:
+            return cached[2]
+        poly_ = self._compute_footprint(scale)
+        if len(_FOOTPRINT_CACHE) > 200000:
+            _FOOTPRINT_CACHE.clear()
+        # the footprint polygon is kept alive by the entry, so its id cannot be reused
+        _FOOTPRINT_CACHE[id(self)] = (weakref.ref(self), key, poly_, state.footprint)
+        return poly_
+
+    def _compute_footprint(self, scale: float) -> Polygon:
         # NOTE: This is with respect to each object's coordinate system.
         footprint: np.ndarray = np.array(polygon_to_list(self.state.footprint))
         # Translate to (0, 0, 0) and scale

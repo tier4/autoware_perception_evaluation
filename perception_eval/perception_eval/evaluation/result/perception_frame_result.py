@@ -149,11 +149,15 @@ class PerceptionFrameResult:
     def evaluate_frame(
         self,
         previous_result: Optional[PerceptionFrameResult] = None,
+        *,
+        evaluate_metrics: bool = True,
     ) -> None:
         """[summary]
         Evaluate a frame from the pair of estimated objects and ground truth objects
         Args:
             previous_result (Optional[PerceptionFrameResult]): The previous frame result. If None, set it as empty list []. Defaults to None.
+            evaluate_metrics (bool): If False, only `pass_fail_result` is evaluated and `metrics_score`
+                is left as it is (for callers that read only the pass/fail result). Defaults to True.
         """
         self.frame_ground_truth.objects = filter_objects(
             self.frame_ground_truth.objects,
@@ -186,12 +190,14 @@ class PerceptionFrameResult:
         self._core_evaluation(
             num_ground_truth_dict=num_ground_truth_dict,
             previous_object_results=previous_result.object_results if previous_result else None,
+            evaluate_metrics=evaluate_metrics,
         )
 
     def _core_evaluation(
         self,
         num_ground_truth_dict: Dict[LabelType, int],
         previous_object_results: Optional[List[DynamicObjectWithPerceptionResult]],
+        evaluate_metrics: bool = True,
     ) -> None:
         """Core evaluation logic for the frame result."""
         # Only detection
@@ -200,7 +206,8 @@ class PerceptionFrameResult:
             and self.metrics_score.tracking_config is None
             and self.metrics_score.prediction_config is None
         ):
-            self.metrics_score.evaluate_detection(self.nuscene_object_results, num_ground_truth_dict)
+            if evaluate_metrics:
+                self.metrics_score.evaluate_detection(self.nuscene_object_results, num_ground_truth_dict)
             # Calculate TP/FP/TN/FN based on plane distance
             self.pass_fail_result.evaluate(self.nuscene_object_results, self.frame_ground_truth.objects)
 
@@ -229,20 +236,25 @@ class PerceptionFrameResult:
             tracking_results: Dict[LabelType, List[DynamicObjectWithPerceptionResult]] = object_results_dict.copy()
             for label, prev_results in previous_results_dict.items():
                 tracking_results[label] = [prev_results, tracking_results[label]]
-            self.metrics_score.evaluate_detection(self.nuscene_object_results, num_ground_truth_dict)
-            self.metrics_score.evaluate_tracking(tracking_results, num_ground_truth_dict)
+            if evaluate_metrics:
+                self.metrics_score.evaluate_detection(self.nuscene_object_results, num_ground_truth_dict)
+            if evaluate_metrics:
+                self.metrics_score.evaluate_tracking(tracking_results, num_ground_truth_dict)
             # Calculate TP/FP/TN/FN based on plane distance
             self.pass_fail_result.evaluate(self.nuscene_object_results, self.frame_ground_truth.objects)
 
         # Classification
         elif self.metrics_score.classification_config is not None:
-            self.metrics_score.evaluate_classification(object_results_dict, num_ground_truth_dict)
+            if evaluate_metrics:
+                self.metrics_score.evaluate_classification(object_results_dict, num_ground_truth_dict)
             self.pass_fail_result.evaluate(self.object_results, self.frame_ground_truth.objects)
 
         # Prediction
         elif self.metrics_score.detection_config is not None and self.metrics_score.prediction_config is not None:
-            self.metrics_score.evaluate_detection(self.nuscene_object_results, num_ground_truth_dict)
-            self.metrics_score.evaluate_prediction(object_results_dict, num_ground_truth_dict)
+            if evaluate_metrics:
+                self.metrics_score.evaluate_detection(self.nuscene_object_results, num_ground_truth_dict)
+            if evaluate_metrics:
+                self.metrics_score.evaluate_prediction(object_results_dict, num_ground_truth_dict)
             self.pass_fail_result.evaluate(self.nuscene_object_results, self.frame_ground_truth.objects)
 
         # Fp validation
