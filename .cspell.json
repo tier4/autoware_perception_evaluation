@@ -141,6 +141,7 @@
     "nuscene",
     "oneline",
     "NuScenes",
+    "opencv",
     "pcolormesh",
     "pickleable",
     "PLANEDISTANCE",

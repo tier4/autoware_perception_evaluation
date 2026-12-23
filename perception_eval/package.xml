@@ -14,6 +14,7 @@
   <author email="kotaro.uetake@tier4.jp">Kotaro Uetake</author>
 
   <exec_depend>python3-nuscenes-devkit-pip</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
   <exec_depend>python3-tqdm</exec_depend>
   <exec_depend>python3-pandas</exec_depend>
   <exec_depend>python3-scipy</exec_depend>
