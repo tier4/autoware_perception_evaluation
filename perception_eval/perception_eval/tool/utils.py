@@ -483,6 +483,9 @@ def filter_frame_by_distance(
 ) -> PerceptionFrameResult:
     """Filter frame results by distance.
 
+    A matched pair of estimation and ground truth is kept or dropped by the distance of its ground truth,
+    as the ground truths themselves are. Estimations without ground truth are filtered by their own distance.
+
     Args:
         frame (PerceptionFrameResult): Frame result.
         min_distance (Optional[float], optional): Min distance range. Defaults to None.
@@ -510,6 +513,7 @@ def filter_frame_by_distance(
             max_distance_list=max_distance_list,
             min_distance_list=min_distance_list,
             transforms=ret_frame.frame_ground_truth.transforms,
+            use_ground_truth_position=True,
         )
 
     if ret_frame.nuscene_object_results is not None:
@@ -519,6 +523,7 @@ def filter_frame_by_distance(
             max_distance_list=max_distance_list,
             min_distance_list=min_distance_list,
             transforms=ret_frame.frame_ground_truth.transforms,
+            use_ground_truth_position=True,
         )
 
     ret_frame.frame_ground_truth.objects = filter_objects(
@@ -540,6 +545,9 @@ def filter_frame_by_region(
     y_position: tuple[float, float] = None,
 ) -> PerceptionFrameResult:
     """Filter frame results by region which is x axis and y axis.
+
+    A matched pair of estimation and ground truth is kept or dropped by the position of its ground truth,
+    as the ground truths themselves are. Estimations without ground truth are filtered by their own position.
 
     Args:
         frame (PerceptionFrameResult): Frame result.
@@ -574,6 +582,7 @@ def filter_frame_by_region(
             max_y_position_list=max_y_position_list,
             min_y_position_list=min_y_position_list,
             transforms=ret_frame.frame_ground_truth.transforms,
+            use_ground_truth_position=True,
         )
 
     if ret_frame.nuscene_object_results is not None:
@@ -585,6 +594,7 @@ def filter_frame_by_region(
             max_y_position_list=max_y_position_list,
             min_y_position_list=min_y_position_list,
             transforms=ret_frame.frame_ground_truth.transforms,
+            use_ground_truth_position=True,
         )
 
     ret_frame.frame_ground_truth.objects = filter_objects(
