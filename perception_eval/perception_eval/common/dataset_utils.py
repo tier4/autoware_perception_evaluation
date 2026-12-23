@@ -499,7 +499,7 @@ def _get_prediction_data(
         seconds (float): Seconds to be referenced.[s]
 
     Returns:
-        relative_timestamps (List[int])
+        relative_timestamps (List[int]): Time of each future record from the current sample.[us]
         future_positions (List[Tuple[float, float, float]])
         future_orientations (List[Tuple[float, float, float]])
         future_twists (List[Tuple[float, float, float]])
@@ -529,7 +529,9 @@ def _get_prediction_data(
         future_orientations.append(Quaternion(record_["rotation"]))
         future_velocities.append(nusc.box_velocity(record_["token"]))
 
-    relative_timestamps = [t - future_timestamps[0] for t in future_timestamps]
+    # The future records start at the next annotated sample, so the reference is the current sample.
+    current_timestamp: int = nusc.get("sample", sample_token)["timestamp"]
+    relative_timestamps = [t - current_timestamp for t in future_timestamps]
 
     return relative_timestamps, future_positions, future_orientations, future_velocities
 
