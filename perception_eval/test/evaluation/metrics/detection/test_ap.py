@@ -33,6 +33,7 @@ from perception_eval.evaluation.metrics.detection.ap import Ap
 from perception_eval.evaluation.metrics.detection.tp_metrics import TPMetricsAp
 from perception_eval.evaluation.metrics.detection.tp_metrics import TPMetricsAph
 from perception_eval.evaluation.metrics.metrics_score_config import MetricsScoreConfig
+from perception_eval.evaluation.result.object_result import DynamicObjectWithPerceptionResult
 from perception_eval.evaluation.result.object_result_matching import NuscenesObjectMatcher
 from perception_eval.util.debug import get_objects_with_difference
 
@@ -784,6 +785,113 @@ class TestAp(unittest.TestCase):
         # When both ground truth and prediction are empty, AP should be NaN
         self.assertTrue(np.isnan(ap.ap))
         self.assertTrue(np.isnan(aph.ap))
+
+
+class TestApTiedConfidence(unittest.TestCase):
+    """AP and APH of object results that share a confidence."""
+
+    def setUp(self):
+        _, dummy_ground_truth_objects = make_dummy_data()
+        self.ground_truth_object: DynamicObject = dummy_ground_truth_objects[0]
+
+    def _make_object_result(
+        self,
+        confidence: float,
+        is_tp: bool,
+        diff_yaw: float = 0.0,
+    ) -> DynamicObjectWithPerceptionResult:
+        """Return a TP (matched with the ground truth) or an FP (no ground truth) with the confidence."""
+        estimated_object: DynamicObject = get_objects_with_difference(
+            [self.ground_truth_object], (0.0, 0.0, 0.0), diff_yaw
+        )[0]
+        estimated_object.semantic_score = confidence
+        return DynamicObjectWithPerceptionResult(estimated_object, self.ground_truth_object if is_tp else None)
+
+    def _make_tied_object_results(self) -> List[DynamicObjectWithPerceptionResult]:
+        """6 results share the top confidence (3 TP with different headings, 3 FP), a TP and an FP rank lower."""
+        return [
+            self._make_object_result(0.999, is_tp=True),
+            self._make_object_result(0.999, is_tp=True, diff_yaw=0.1),
+            self._make_object_result(0.999, is_tp=True, diff_yaw=0.7),
+            self._make_object_result(0.999, is_tp=False),
+            self._make_object_result(0.999, is_tp=False),
+            self._make_object_result(0.999, is_tp=False),
+            self._make_object_result(0.5, is_tp=True),
+            self._make_object_result(0.4, is_tp=False),
+        ]
+
+    @staticmethod
+    def _evaluate_ap_aph(
+        object_results: List[DynamicObjectWithPerceptionResult],
+        num_ground_truth: int,
+    ) -> Tuple[Ap, Ap]:
+        ap, aph = (
+            Ap(
+                tp_metrics=tp_metrics,
+                object_results=object_results,
+                num_ground_truth=num_ground_truth,
+                target_label=AutowareLabel.CAR,
+                matching_mode=MatchingMode.CENTERDISTANCE,
+                matching_threshold=1.0,
+            )
+            for tp_metrics in (TPMetricsAp(), TPMetricsAph())
+        )
+        return ap, aph
+
+    def test_ap_does_not_depend_on_order_of_tied_confidences(self):
+        """AP and APH of the same object results must not change with their order in the list."""
+        object_results = self._make_tied_object_results()
+        ans_ap, ans_aph = self._evaluate_ap_aph(object_results, num_ground_truth=4)
+
+        # FPs first inside the tie, TPs first inside the tie (as listed), and random orders
+        orders = [list(range(len(object_results)))[::-1]]
+        orders += [np.random.default_rng(seed).permutation(len(object_results)).tolist() for seed in range(20)]
+
+        for n, order in enumerate(orders):
+            with self.subTest(f"Test AP and APH with tied confidences in another order: {n + 1}"):
+                ap, aph = self._evaluate_ap_aph([object_results[i] for i in order], num_ground_truth=4)
+                self.assertEqual(ap.ap, ans_ap.ap)
+                self.assertEqual(aph.ap, ans_aph.ap)
+                self.assertEqual(ap.max_f1_score, ans_ap.max_f1_score)
+                self.assertEqual(ap.optimal_conf, ans_ap.optimal_conf)
+
+    def test_ap_takes_tied_confidences_as_one_point(self):
+        """Object results with the same confidence make one point of the precision-recall curve."""
+        ap, _ = self._evaluate_ap_aph(self._make_tied_object_results(), num_ground_truth=4)
+
+        # confidence 0.999: 3 TP, 3 FP -> 0.5: 4 TP, 3 FP -> 0.4: 4 TP, 4 FP
+        ans_ap = AnswerAP(
+            ap=0.5229276895943562,
+            tp_list=[3.0, 4.0, 4.0],
+            fp_list=[3.0, 3.0, 4.0],
+            precision_list=[0.5, 4.0 / 7.0, 0.5],
+            recall_list=[0.75, 1.0, 1.0],
+        )
+        out_ap = AnswerAP.from_ap(ap)
+        self.assertEqual(out_ap, ans_ap, f"out_ap = {str(out_ap)}, ans_ap = {str(ans_ap)}")
+        self.assertEqual(ap.conf_list, [0.999, 0.5, 0.4])
+
+    def test_ap_without_tied_confidences(self):
+        """Object results with distinct confidences make one point of the precision-recall curve each."""
+        object_results = [
+            self._make_object_result(0.9, is_tp=True),
+            self._make_object_result(0.8, is_tp=False),
+            self._make_object_result(0.7, is_tp=True),
+            self._make_object_result(0.6, is_tp=False),
+        ]
+        ans_ap = AnswerAP(
+            ap=0.7880658436213992,
+            tp_list=[1.0, 1.0, 2.0, 2.0],
+            fp_list=[0.0, 1.0, 1.0, 2.0],
+            precision_list=[1.0, 0.5, 2.0 / 3.0, 0.5],
+            recall_list=[0.5, 0.5, 1.0, 1.0],
+        )
+        for n, order in enumerate([[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1]]):
+            with self.subTest(f"Test AP with distinct confidences: {n + 1}"):
+                ap, _ = self._evaluate_ap_aph([object_results[i] for i in order], num_ground_truth=2)
+                out_ap = AnswerAP.from_ap(ap)
+                self.assertEqual(out_ap, ans_ap, f"out_ap = {str(out_ap)}, ans_ap = {str(ans_ap)}")
+                self.assertEqual(ap.conf_list, [0.9, 0.8, 0.7, 0.6])
 
 
 if __name__ == "__main__":

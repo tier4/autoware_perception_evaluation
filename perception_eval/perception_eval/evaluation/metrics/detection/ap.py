@@ -45,8 +45,11 @@ class Ap:
         target_label (LabelType): Target label.
         tp_metrics (TPMetrics): Mode of TP metrics.
         num_ground_truth (int): Number ground truths.
-        tp_list (List[float]): List of the number of TP objects ordered by their confidences.
-        fp_list (List[float]): List of the number of FP objects ordered by their confidences.
+        tp_list (List[float]): Cumulative number of TP objects in descending order of confidence,
+            one element per distinct confidence.
+        fp_list (List[float]): Cumulative number of FP objects in descending order of confidence,
+            one element per distinct confidence.
+        conf_list (List[float]): Distinct confidences in descending order.
 
     Args:
         tp_metrics (TPMetrics): Mode of TP (True positive) metrics.
@@ -138,16 +141,23 @@ class Ap:
         if not conf_list:
             return [], [], []
 
-        # Sort by confidence
-        sorted_indices = np.argsort(conf_list)[::-1]
+        # Sort by confidence. Results with the same confidence cannot be ranked against each other,
+        # so they are ordered by their own values, which does not depend on the order of the input.
+        sorted_indices = np.lexsort((fp_list, tp_list, conf_list))[::-1]
         tp_sorted = [tp_list[i] for i in sorted_indices]
         fp_sorted = [fp_list[i] for i in sorted_indices]
-        conf_sorted = [conf_list[i] for i in sorted_indices]
+        conf_sorted = np.asarray([conf_list[i] for i in sorted_indices])
 
-        tp_list = np.cumsum(tp_sorted).tolist()
-        fp_list = np.cumsum(fp_sorted).tolist()
+        # One point of the precision-recall curve per distinct confidence: results with the same
+        # confidence enter the curve together. Otherwise their position in `object_results`
+        # (e.g. the order of the frames) decides which of them count first, and the AP of the same
+        # results changes with it.
+        is_last_of_confidence = np.append(conf_sorted[1:] != conf_sorted[:-1], True)
 
-        return tp_list, fp_list, conf_sorted
+        tp_list = np.cumsum(tp_sorted)[is_last_of_confidence].tolist()
+        fp_list = np.cumsum(fp_sorted)[is_last_of_confidence].tolist()
+
+        return tp_list, fp_list, conf_sorted[is_last_of_confidence].tolist()
 
     def compute_f1_scores(self, precisions: List[float], recalls: List[float]) -> List[float]:
         """
