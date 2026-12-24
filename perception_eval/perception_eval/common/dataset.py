@@ -437,7 +437,9 @@ def get_interpolated_now_frame(
         if diff_time >= 0:
             before_frame = ground_truth_frame
             dt_before = diff_time
-        else:
+        elif after_frame is None or -diff_time < dt_after:
+            # NOTE: keep the nearest later frame. While no before frame has been found the loop does not break,
+            # so without this check the after frame ends as the last frame of the dataset.
             after_frame = ground_truth_frame
             dt_after = -diff_time
         if before_frame is not None and after_frame is not None:

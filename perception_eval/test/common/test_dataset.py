@@ -6,19 +6,21 @@
 
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-from test.util.dummy_object import make_dummy_data
-
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+from copy import deepcopy
+from test.util.dummy_object import make_dummy_data
 from typing import List
 
+import numpy as np
 from perception_eval.common.dataset import copy_frame_ground_truth
 from perception_eval.common.dataset import FrameGroundTruth
 from perception_eval.common.dataset import get_interpolated_now_frame
 from perception_eval.common.dataset import get_now_frame
+from perception_eval.common.dataset import interpolate_ground_truth_frames
 from perception_eval.common.schema import FrameID
 from perception_eval.common.transform import HomogeneousMatrix
 
@@ -134,10 +136,7 @@ def test_get_interpolated_now_frame_head_and_tail() -> None:
     num_object = len(ground_truth_frames[0].objects)
     tail_frame = ground_truth_frames[-1]
 
-    # only after frame is available.
-    # NOTE: a single frame dataset is used here because the frame search loop of
-    # get_interpolated_now_frame() keeps overwriting `after_frame` while no before frame has been
-    # found yet, so the head case is only reachable when the last frame is also the after frame.
+    # only after frame is available
     head_frames = _make_ground_truth_frames(1)
     head_frame = head_frames[0]
     head = get_interpolated_now_frame(
@@ -191,3 +190,78 @@ def test_get_interpolated_now_frame_in_between() -> None:
     interpolated.objects = []
     for frame in ground_truth_frames:
         assert len(frame.objects) == num_object
+
+
+def test_get_interpolated_now_frame_before_first_frame() -> None:
+    """An estimation just before the first frame gets the first frame.
+
+    No before frame exists for such a timestamp. The frame search used to keep overwriting the after
+    frame until the end of the dataset, and the last frame was then rejected by the time threshold,
+    so the first frame of a dataset with more than one frame got no ground truth.
+    """
+    ground_truth_frames = _make_ground_truth_frames(5)
+    # the later frames have a single object, so that the returned frame can be identified
+    for frame in ground_truth_frames[1:]:
+        frame.objects = frame.objects[:1]
+    first_frame = ground_truth_frames[0]
+
+    head = get_interpolated_now_frame(
+        ground_truth_frames=ground_truth_frames,
+        unix_time=first_frame.unix_time - 60000,
+        threshold_min_time=THRESHOLD_MIN_TIME,
+        return_frame_id=FrameID.MAP,
+    )
+    assert head is not None
+    assert head is not first_frame
+    assert head.frame_name == first_frame.frame_name
+    assert head.unix_time == first_frame.unix_time
+    assert len(head.objects) == len(first_frame.objects) > 1
+    assert [obj.uuid for obj in head.objects] == [obj.uuid for obj in first_frame.objects]
+
+    # the order of the frames does not matter
+    head_reversed = get_interpolated_now_frame(
+        ground_truth_frames=ground_truth_frames[::-1],
+        unix_time=first_frame.unix_time - 60000,
+        threshold_min_time=THRESHOLD_MIN_TIME,
+        return_frame_id=FrameID.MAP,
+    )
+    assert head_reversed is not None
+    assert head_reversed.frame_name == first_frame.frame_name
+
+    # the time threshold still applies to the first frame
+    assert (
+        get_interpolated_now_frame(
+            ground_truth_frames=ground_truth_frames,
+            unix_time=first_frame.unix_time - THRESHOLD_MIN_TIME - 1,
+            threshold_min_time=THRESHOLD_MIN_TIME,
+            return_frame_id=FrameID.MAP,
+        )
+        is None
+    )
+
+
+def test_get_interpolated_now_frame_uses_neighbor_frames() -> None:
+    """A timestamp between two frames is interpolated from these two frames only."""
+    ground_truth_frames = _make_ground_truth_frames(5)
+    # move the objects by 1 m per frame, so that the frames used for the interpolation can be identified
+    for i, frame in enumerate(ground_truth_frames):
+        frame.objects = deepcopy(frame.objects)
+        for obj in frame.objects:
+            x, y, z = obj.state.position
+            obj.state.position = (x + 1.0 * i, y, z)
+    unix_time = ground_truth_frames[1].unix_time + FRAME_INTERVAL // 4
+
+    interpolated = get_interpolated_now_frame(
+        ground_truth_frames=ground_truth_frames,
+        unix_time=unix_time,
+        threshold_min_time=THRESHOLD_MIN_TIME,
+        return_frame_id=FrameID.MAP,
+    )
+    expected = interpolate_ground_truth_frames(ground_truth_frames[1], ground_truth_frames[2], unix_time, FrameID.MAP)
+    assert interpolated is not None
+    assert interpolated.unix_time == unix_time
+    assert len(interpolated.objects) == len(expected.objects) > 0
+    for obj, expected_obj, before_obj in zip(interpolated.objects, expected.objects, ground_truth_frames[1].objects):
+        assert obj.uuid == expected_obj.uuid
+        assert np.allclose(obj.state.position, expected_obj.state.position)
+        assert np.isclose(obj.state.position[0], before_obj.state.position[0] + 0.25)
