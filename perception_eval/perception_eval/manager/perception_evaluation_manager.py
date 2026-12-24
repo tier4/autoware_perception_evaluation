@@ -426,8 +426,9 @@ class PerceptionEvaluationManager(_EvaluationManagerBase):
         target_labels: List[LabelType] = self.target_labels
 
         # aggregated results from each frame
+        # NOTE: index 0 is an empty list, tracking metrics take it as the previous results of the first frame.
         aggregated_object_results_dict: Dict[LabelType, List[List[DynamicObjectWithPerceptionResult]]] = {
-            label: [] for label in target_labels
+            label: [[]] for label in target_labels
         }
 
         # TODO(vividf): We can implement 'aggregated_object_results_dict' after refactor tracking.
