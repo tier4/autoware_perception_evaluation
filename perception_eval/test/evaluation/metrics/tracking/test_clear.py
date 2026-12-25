@@ -188,14 +188,14 @@ class TestCLEAR(unittest.TestCase):
             # (3). Est: 2, GT: 1
             # -> previous   : TP=1.0(Est[0], GT[0]), FP=1.0(Est[2])
             # -> current    : TP=0.0, FP=2.0(Est[0], Est[2])
-            # -> TP score=1.0, IDsw=1, matching score=0.0, MOTA=0.0, MOTP=0.0
-            # When current/previous has same match and previous result is TP, previous TP is assigned even though current is TP.
+            # -> TP score=0.0, IDsw=0, matching score=0.0, MOTA=0.0, MOTP=inf
+            # The pair kept from the previous frame is 1.0 apart now (threshold 0.5), so it is not a TP in this frame.
             (
                 DiffTranslation((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
                 DiffTranslation((1.0, 0.0, 0.0), (1.0, 1.0, 0.0)),
                 AutowareLabel.CAR,
                 True,
-                AnswerCLEAR(1, 1.0, 1.0, 0, 0.0, 0.0, 0.0),
+                AnswerCLEAR(1, 0.0, 2.0, 0, 0.0, 0.0, float("inf")),
             ),
             # (4). Est: 2, GT: 1
             # -> previous   : TP=0.0, FP=2.0(Est[0], Est[2])
@@ -301,14 +301,14 @@ class TestCLEAR(unittest.TestCase):
             # (12). Est: 2, GT: 1   = Case(3)
             # -> previous   : TP=1.0(Est[0], GT[0]), FP=1.0(Est[2])
             # -> current    : TP=0.0, FP=2.0(Est[0], Est[2])
-            # -> TP score=1.0, IDsw=1, matching score=0.0, MOTA=0.0, MOTP=0.0
-            # When current/previous has same match and previous result is TP, previous TP is assigned.
+            # -> TP score=0.0, IDsw=0, matching score=0.0, MOTA=0.0, MOTP=inf
+            # The pair kept from the previous frame is 1.0 apart now (threshold 0.5), so it is not a TP in this frame.
             (
                 DiffTranslation((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
                 DiffTranslation((1.0, 0.0, 0.0), (1.0, 1.0, 0.0)),
                 AutowareLabel.CAR,
                 False,
-                AnswerCLEAR(1, 1.0, 1.0, 0, 0.0, 0.0, 0.0),
+                AnswerCLEAR(1, 0.0, 2.0, 0, 0.0, 0.0, float("inf")),
             ),
             # (13). Est: 2, GT: 1     = Case(4)
             # -> previous   : TP=0.0, FP=2.0(Est[0], Est[2])
@@ -381,6 +381,18 @@ class TestCLEAR(unittest.TestCase):
                 AutowareLabel.BICYCLE,
                 False,
                 AnswerCLEAR(1, 1.0, 0.0, 0, 0.2, 1.0, 0.2),
+            ),
+            # (19). Est: 2, GT: 1
+            # -> previous   : TP=1.0(Est[0], GT[0]), FP=1.0(Est[2])
+            # -> current    : TP=1.0(Est[0], GT[0]), FP=1.0(Est[2]), Est[0] now 0.3 from GT[0]
+            # -> TP score=1.0, IDsw=0, TP matching score=0.3, MOTA=0.0, MOTP=0.3
+            # MOTP of a pair kept from the previous frame uses the current distance.
+            (
+                DiffTranslation((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+                DiffTranslation((0.3, 0.0, 0.0), (0.0, 0.0, 0.0)),
+                AutowareLabel.CAR,
+                True,
+                AnswerCLEAR(1, 1.0, 1.0, 0, 0.3, 0.0, 0.3),
             ),
         ]
         for n, (
