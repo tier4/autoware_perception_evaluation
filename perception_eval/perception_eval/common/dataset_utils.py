@@ -671,8 +671,11 @@ def _merge_boxes_based_on_minimum_rotated_rectangle(bbox1: DynamicObject, bbox2:
     new_dx = max(edge1, edge2)
     new_dy = min(edge1, edge2)
 
-    new_z = min(z1, z2)
-    new_dz = max(z1 + height1, z2 + height2) - new_z
+    # NOTE: z is the center of a box, so the merged box spans from the lowest bottom to the highest top.
+    bottom = min(z1 - height1 / 2, z2 - height2 / 2)
+    top = max(z1 + height1 / 2, z2 + height2 / 2)
+    new_z = (bottom + top) / 2
+    new_dz = top - bottom
 
     # Calculate the new orientation
     if edge1 >= edge2:
@@ -685,6 +688,14 @@ def _merge_boxes_based_on_minimum_rotated_rectangle(bbox1: DynamicObject, bbox2:
             coords[2][1] - coords[1][1],
             coords[2][0] - coords[1][0],
         )
+
+    # NOTE: The vertex order of the minimum rotated rectangle is arbitrary, so its long edge gives the heading
+    # only up to 180 degrees. Choose the direction closer to the heading of the longer box, which is the box
+    # the merged box takes its velocity and paths from.
+    base_box = bbox1 if max(bbox1.state.shape.size) >= max(bbox2.state.shape.size) else bbox2
+    base_yaw, _, _ = base_box.state.orientation.yaw_pitch_roll
+    if np.cos(new_yaw - base_yaw) < 0:
+        new_yaw = new_yaw - np.pi if new_yaw > 0 else new_yaw + np.pi
 
     base_link_center = np.array([new_x, new_y, new_z])
     target_yaw_quaternion = Quaternion(axis=[0, 0, 1], angle=new_yaw)
