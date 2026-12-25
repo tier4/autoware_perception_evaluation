@@ -182,7 +182,7 @@ class Map:
                         str_ += f"  {aph_str} |"
                     else:
                         str_ += " {:^9} |".format("N/A")
-                str_ += f" {ap.max_f1_score:^9.4f} | {ap.optimal_precision:^9.4f} | {ap.optimal_recall:^9.4f}| {ap.optimal_conf:^12.6f} |"
+                str_ += f" {ap.max_f1_score:^9.4f} | {ap.optimal_recall:^9.4f} | {ap.optimal_precision:^9.4f}| {ap.optimal_conf:^12.6f} |"
                 str_ += "\n"
 
         # === Summary Table ===

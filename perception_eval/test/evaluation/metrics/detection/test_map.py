@@ -243,6 +243,27 @@ class TestMap(unittest.TestCase):
         else:
             self.assertNotIn("APH", output_str)
 
+    def test_map_str_optimal_columns(self):
+        """Test that the optimal recall and precision are printed under their own headers."""
+        # One CAR estimation matched with one of two CAR ground truths: precision = 1.0, recall = 0.5
+        est_objs = self.dummy_estimated_objects[:1]
+        far_objs = get_objects_with_difference(
+            self.dummy_ground_truth_objects, diff_distance=(10.0, 0.0, 0.0), diff_yaw=0
+        )
+        gt_objs = self.dummy_ground_truth_objects + far_objs[:1]
+        map_result = self._evaluate_map(est_objs, gt_objs, MatchingMode.CENTERDISTANCE, 1.0)
+
+        ap = map_result.label_to_aps[AutowareLabel.CAR][0]
+        self.assertAlmostEqual(ap.optimal_precision, 1.0)
+        self.assertAlmostEqual(ap.optimal_recall, 0.5)
+
+        lines = str(map_result).splitlines()
+        header_index = lines.index(f"Label: {AutowareLabel.CAR.value}") + 1
+        headers = [cell.strip() for cell in lines[header_index].split("|")]
+        cells = [cell.strip() for cell in lines[header_index + 2].split("|")]
+        self.assertAlmostEqual(float(cells[headers.index("optimal_recall")]), ap.optimal_recall)
+        self.assertAlmostEqual(float(cells[headers.index("optimal_precision")]), ap.optimal_precision)
+
 
 if __name__ == "__main__":
     unittest.main()
